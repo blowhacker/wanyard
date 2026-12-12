@@ -7,7 +7,7 @@
   <title>Timelapse — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
   <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/timelapse.css?v=daylight-1">
+  <link rel="stylesheet" href="/timelapse.css?v=site-location-1">
   <script src="/hls.min.js"></script>
 </head>
 <body>
@@ -35,14 +35,7 @@
         </div>
         <div class="field">
           <label class="toggle-row" for="daylight"><span>Daylight only</span><input id="daylight" type="checkbox"></label>
-          <details id="solar-settings" hidden>
-            <summary id="solar-summary">Sunrise to sunset · London</summary>
-            <div class="advanced">
-              <label>Latitude<input id="latitude" type="number" min="-90" max="90" step="any" value="51.5074" required></label>
-              <label>Longitude<input id="longitude" type="number" min="-180" max="180" step="any" value="-0.1278" required></label>
-            </div>
-            <p class="hint">Use a nearby town’s coordinates. Saved in this browser for this camera.</p>
-          </details>
+          <a id="solar-settings" href="/settings#location" hidden>Set location in Settings ↗</a>
         </div>
         <div class="field advanced">
           <div><label for="duration">Duration</label><select id="duration"><option value="15">15 seconds</option><option value="20" selected>20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></div>
@@ -73,33 +66,27 @@
     const preset = document.getElementById('preset');
     const daylight = document.getElementById('daylight');
     const solarSettings = document.getElementById('solar-settings');
-    const latitude = document.getElementById('latitude');
-    const longitude = document.getElementById('longitude');
     const yesterday = preset.querySelector('[value="yesterday"]');
-    function locationKey() { return 'wanyard.daylight.' + cameraSelect.value; }
-    function locationLabel() {
-      const name = latitude.value === latitude.defaultValue && longitude.value === longitude.defaultValue
-        ? 'London' : 'Custom location';
-      document.getElementById('solar-summary').textContent = 'Sunrise to sunset · ' + name;
-    }
-    function loadLocation() {
-      let saved;
-      try { saved = JSON.parse(localStorage.getItem(locationKey())); } catch {}
-      latitude.value = saved?.latitude ?? latitude.defaultValue;
-      longitude.value = saved?.longitude ?? longitude.defaultValue;
-      locationLabel();
+    async function loadLocation() {
+      try {
+        const {location} = await readResponse(await fetch('/api/settings/location'));
+        solarSettings.textContent = location
+          ? 'Sunrise to sunset · ' + (location.name || 'Site location') + ' ↗'
+          : 'Set location in Settings ↗';
+      } catch {
+        solarSettings.textContent = 'Check location in Settings ↗';
+      }
     }
     function updateDaylight() {
-      solarSettings.hidden = latitude.disabled = longitude.disabled = !daylight.checked;
+      solarSettings.hidden = !daylight.checked;
+      if (daylight.checked) loadLocation();
       yesterday.textContent = daylight.checked ? 'Yesterday · daylight' : 'Yesterday · 07:00–17:00';
       if (preset.value === 'yesterday') setPresetRange('yesterday');
     }
     daylight.addEventListener('change', updateDaylight);
-    solarSettings.addEventListener('input', locationLabel);
-    for (const field of [latitude, longitude]) {
-      field.addEventListener('invalid', () => { solarSettings.open = true; });
-    }
-    cameraSelect.addEventListener('change', loadLocation);
+    window.addEventListener('pageshow', event => {
+      if (event.persisted && daylight.checked) loadLocation();
+    });
     const startInput = document.getElementById('start');
     const endInput = document.getElementById('end');
     const formError = document.getElementById('form-error');
@@ -195,7 +182,7 @@
         ? '/?source=' + encodeURIComponent(cameraSelect.value) + '&live=1' : '/';
     }
     cameraSelect.addEventListener('change', updateBackLink);
-    loadCameras().then(() => { updateBackLink(); loadLocation(); });
+    loadCameras().then(updateBackLink);
 
     function showProgress(state, progress = 0) {
       progressWrap.classList.remove('hidden'); resultMeta.classList.remove('hidden');
@@ -341,10 +328,7 @@
           duration: Number(document.getElementById('duration').value),
           height: Number(document.getElementById('height').value)
         };
-        if (daylight.checked) {
-          payload.daylight = {latitude: latitude.valueAsNumber, longitude: longitude.valueAsNumber};
-          try { localStorage.setItem(locationKey(), JSON.stringify(payload.daylight)); } catch {}
-        }
+        payload.daylight = daylight.checked;
         const data = await readResponse(await fetch('/api/timelapse/jobs', { method:'POST', headers:{ 'Content-Type':'application/json', Accept:'application/json' }, body:JSON.stringify(payload) }));
         if (typeof data.id !== 'string' && typeof data.id !== 'number') throw new Error('Server did not return a job ID.');
         coverage.textContent = renderedCamera + (payload.daylight ? ' · Daylight only' : '') + ' · From ' + formatTimestamp(data.start) + ' up to ' + formatTimestamp(data.end);

@@ -49,8 +49,10 @@ samples yesterday from 07:00 to 17:00 in the browser's time zone at 30 fps for
 a 20-second film. Missing samples and unfinished segments shorten the film.
 
 **Daylight only** samples each day from approximate sunrise to sunset. It
-uses London by default. Expand the location under the toggle to set a nearby
-latitude and longitude per camera in this browser. Times are computed locally
+uses the location saved under **Settings → Location** across cameras and browsers.
+New installations have no preset location. Enter a nearby town’s latitude and
+longitude in decimal degrees (south and west are negative). The optional place
+label is for display. Previous browser-only values are ignored. Times are computed locally
 using [NOAA solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF).
 The Yesterday preset covers the whole daylight period when enabled. Custom
 ranges keep their boundaries, and nights consume no playback time.

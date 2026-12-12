@@ -1275,7 +1275,7 @@ document.getElementById('cleanupBtn').addEventListener('click', async () => {
 
 // ── Sidebar scroll-spy ────────────────────────────────
 const sideLinks = document.querySelectorAll('.s-side-link');
-const sections  = ['system','cameras','detection','media-health','notifications','storage'].map(id => document.getElementById(id)).filter(Boolean);
+const sections  = ['system','cameras','detection','media-health','notifications','location','storage'].map(id => document.getElementById(id)).filter(Boolean);
 
 const observer = new IntersectionObserver(entries => {
   entries.forEach(entry => {
@@ -1298,3 +1298,43 @@ loadDetectionConfig();
 loadMediaHealth();
 loadCleanupConfig();
 setInterval(loadMediaHealth, 30000);
+
+// Installation-wide solar location. The label is for display only.
+(() => {
+  const form = document.getElementById('locationForm');
+  const save = form.querySelector('[type=submit]');
+  const clear = document.getElementById('clearLocation');
+  const message = document.getElementById('locationMsg');
+  const name = document.getElementById('siteName');
+  const lat = document.getElementById('siteLat');
+  const lon = document.getElementById('siteLon');
+  async function sync(value) {
+    const loading = value === undefined;
+    save.disabled = clear.disabled = true;
+    message.textContent = loading ? 'Loading…' : 'Saving…';
+    try {
+      const response = await fetch('/api/settings/location', loading ? {} : {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(value)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Location unavailable.');
+      name.value = data.location?.name ?? '';
+      lat.value = data.location?.latitude ?? '';
+      lon.value = data.location?.longitude ?? '';
+      clear.hidden = !data.location;
+      message.textContent = loading ? '' : data.location ? 'Location saved' : 'Location cleared';
+      message.className = 's-save-msg ok';
+    } catch (err) {
+      message.textContent = err.message;
+      message.className = 's-save-msg err';
+    } finally {
+      save.disabled = clear.disabled = false;
+    }
+  }
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    sync({name:name.value.trim(), latitude:lat.valueAsNumber, longitude:lon.valueAsNumber});
+  });
+  clear.addEventListener('click', () => sync(null));
+  sync();
+})();

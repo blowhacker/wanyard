@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+import json
 import logging
 import re
 from pathlib import Path
@@ -41,8 +42,17 @@ def error(message, code=400):
     return JSONResponse({"error": message}, status_code=code)
 
 
+def valid_coordinates(value):
+    if not isinstance(value, dict):
+        return False
+    lat, lon = value.get("latitude"), value.get("longitude")
+    return (type(lat) in (float, int) and type(lon) in (float, int)
+            and -90 <= lat <= 90 and -180 <= lon <= 180)
+
+
 class Timelapses:
-    def __init__(self, video_dir, db, cameras):
+    def __init__(self, video_dir, db, cameras, source_db=None):
+        self.source_db = source_db
         self.video_dir = video_dir
         self.db = db
         self.cameras = cameras
@@ -51,12 +61,42 @@ class Timelapses:
     def routes(self):
         base = "/api/timelapse"
         return [
+            Route("/api/settings/location", self.location, methods=["GET", "POST"]),
             Route(base + "/cameras", self.list_cameras),
             Route(base + "/jobs", self.create, methods=["POST"]),
             Route(base + "/jobs/{id}", self.status, methods=["GET", "DELETE"]),
             Route(base + "/jobs/{id}/film.mp4", self.film),
             Route(base + "/jobs/{id}/preview/{name}", self.preview),
         ]
+
+    def saved_location(self):
+        if self.source_db is None:
+            return None
+        raw = self.source_db.get_setting("site_location")
+        return json.loads(raw) if raw else None
+
+    async def location(self, request):
+        if request.method == "POST":
+            if self.source_db is None:
+                return error("Settings database unavailable.", 503)
+            if request.headers.get("content-type", "").split(";")[0] != "application/json":
+                return error("Expected JSON.", 415)
+            try:
+                value = await request.json()
+            except ValueError:
+                return error("Invalid location.")
+            if value is None:
+                await asyncio.to_thread(self.source_db.delete_setting, "site_location")
+            else:
+                if not valid_coordinates(value):
+                    return error("Enter a latitude from −90 to 90 and a longitude from −180 to 180.")
+                name = value.get("name", "")
+                if not isinstance(name, str) or len(name) > 80:
+                    return error("Use a location name of up to 80 characters.")
+                location = dict(name=name.strip(), latitude=value["latitude"], longitude=value["longitude"])
+                await asyncio.to_thread(self.source_db.set_setting, "site_location", json.dumps(location))
+        return JSONResponse({"location": await asyncio.to_thread(self.saved_location)},
+                            headers={"Cache-Control": "no-store"})
 
     async def list_cameras(self, request):
         return JSONResponse(await asyncio.to_thread(self.cameras))
@@ -73,13 +113,17 @@ class Timelapses:
         except (TypeError, ValueError, KeyError):
             return error("Invalid timelapse settings.")
         location = data.get("daylight")
+        if location is True:
+            location = await asyncio.to_thread(self.saved_location)
+            if location is None:
+                return error("Set a location in Settings to use Daylight only.")
+        elif location is False:
+            location = None
+        # Accept explicit coordinates from older clients.
         if location is not None:
-            if not isinstance(location, dict):
-                return error("Daylight mode requires a latitude and longitude.")
-            lat, lon = location.get("latitude"), location.get("longitude")
-            if (type(lat) not in (float, int) or type(lon) not in (float, int)
-                    or not -90 <= lat <= 90 or not -180 <= lon <= 180):
+            if not valid_coordinates(location):
                 return error("Enter a valid latitude and longitude.")
+            lat, lon = location["latitude"], location["longitude"]
         if not all(type(n) is int for n in (start, end, duration, height)):
             return error("Times, duration and resolution must be integers.")
         if not 0 < start < end <= 253402300799:

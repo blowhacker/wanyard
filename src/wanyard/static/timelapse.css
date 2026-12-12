@@ -57,7 +57,4 @@ video,.placeholder { width:100%; aspect-ratio:16/9; max-height:calc(100dvh - 230
   .range { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
 }
 
-#solar-settings { margin-top:6px; font-size:12px; color:var(--txt-2); }
-#solar-settings summary { color:var(--amber); cursor:pointer; }
-#solar-settings[open] summary { margin-bottom:10px; }
-#solar-settings input { font-family:var(--font-mono); font-size:12px; padding:6px; }
+#solar-settings:not([hidden]) { display:block; margin-top:6px; font-size:12px; overflow-wrap:anywhere; }

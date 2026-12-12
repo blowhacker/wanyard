@@ -51,6 +51,35 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.create(**changes)).status_code, 400)
         self.db.list_segments.assert_not_called()
 
+    async def test_shared_location_is_opt_in_and_persistent(self):
+        from tempfile import TemporaryDirectory
+        from wanyard.db import SourceDB
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "sources.db"
+            self.service.source_db = SourceDB(path)
+            self.assertIsNone(self.service.saved_location())
+            self.assertEqual((await self.create(daylight=True)).status_code, 400)
+
+            async def save(value):
+                return await self.service.location(Mock(
+                    method="POST", headers={"content-type": "application/json"},
+                    json=AsyncMock(return_value=value)))
+
+            location = dict(name="Test site", latitude=0, longitude=180)
+            self.assertEqual((await save(location)).status_code, 200)
+            self.service.source_db = SourceDB(path)
+            self.assertEqual(self.service.saved_location(), location)
+            self.assertEqual((await save(dict(location, latitude=94))).status_code, 400)
+            self.assertEqual(self.service.saved_location(), location)
+            with patch("wanyard.timelapse.render", return_value=[101.]) as encoder:
+                response = await self.create(daylight=True)
+                ident = json.loads(response.body)["id"]
+                await self.service.jobs[ident].task
+                self.assertEqual(encoder.call_args.kwargs["windows"], [(100, 700)])
+            self.assertEqual((await save(None)).status_code, 200)
+            self.assertIsNone(self.service.saved_location())
+
     async def test_daylight_validation_and_cache(self):
         self.assertEqual((await self.create(daylight={"latitude": 91, "longitude": 1})).status_code, 400)
         self.assertEqual((await self.create(daylight={"latitude": 51, "longitude": 0})).status_code, 400)

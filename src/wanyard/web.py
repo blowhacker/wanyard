@@ -1005,6 +1005,7 @@ def make_app(
         video_dir, video_db,
         lambda: [s["id"] for s in _sources_list(config, source_db)
                  if s["record_mode"] != "live_only"],
+        source_db=source_db,
     )
     spatial_store = SpatialStore(
         Path(os.environ.get("WANYARD_SPATIAL_DIR", "data/spatial"))
