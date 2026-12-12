@@ -51,7 +51,12 @@ height, daylight hours, age limit and storage budget. Daylight uses the site
 location. A shorter interval fills missing time slots where completed recordings
 still exist. Existing frames are kept, including those whose videos expired.
 The worker respects daylight, age and previous storage evictions. Disabling
-capture also pauses archive cleanup.
+capture pauses per-camera cleanup.
+
+**Max storage across all cameras** sets a shared budget in decimal GB. Zero
+(the default) leaves only per-camera limits in effect. After each capture
+batch the worker removes the oldest stills first, including those from
+inactive or removed cameras. This budget never removes source recordings.
 
 Open **Timelapse** at `/timelapse` to play saved frames immediately. Old
 `/archive` links redirect here. Hover to preview, click or

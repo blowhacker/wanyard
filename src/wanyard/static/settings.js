@@ -133,7 +133,7 @@ function renderArchives() {
       archiveField('Resolution', resolution),
       daylightWrap,
       archiveField('Days (0 = no expiry)', days),
-      archiveField('Limit (GB)', limit),
+      archiveField('Camera limit (GB)', limit),
     );
 
     const used = document.createElement('div');
@@ -217,6 +217,52 @@ function renderArchives() {
   });
 }
 
+const budgetForm = document.getElementById('archiveBudget');
+const budgetField = document.getElementById('archiveMax');
+const budgetButton = budgetForm.querySelector('button');
+const budgetMsg = document.getElementById('budgetMsg');
+let budgetEdited = false;
+let budgetUsed = 0;
+
+function showBudget({bytes, limit}) {
+  budgetUsed = bytes;
+  if (!budgetEdited) budgetField.value = limit;
+  budgetField.disabled = budgetButton.disabled = false;
+  document.getElementById('archiveTotal').textContent = fmt.bytes(bytes) +
+    (limit ? ' used of ' + limit.toLocaleString() + ' GB' : ' used · No shared limit');
+  const bar = budgetForm.querySelector('.s-archive-bar');
+  bar.hidden = !limit;
+  bar.firstElementChild.style.width = limit ? Math.min(100, bytes / (limit * 1e9) * 100) + '%' : '0';
+}
+
+budgetField.addEventListener('input', () => {
+  budgetEdited = true;
+  budgetMsg.textContent = '';
+});
+budgetForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const limit = budgetField.valueAsNumber;
+  if (limit && limit * 1e9 < budgetUsed &&
+      !confirm('This limit will permanently remove the oldest timelapse stills across cameras. Save the limit?')) return;
+  budgetField.disabled = budgetButton.disabled = true;
+  try {
+    const response = await fetch('/api/settings/archive-storage', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({limit}),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Could not save limit');
+    budgetEdited = false;
+    showBudget(data);
+    budgetMsg.textContent = 'Saved';
+    budgetMsg.className = 's-save-msg ok';
+  } catch (error) {
+    budgetMsg.textContent = error.message;
+    budgetMsg.className = 's-save-msg err';
+  } finally {
+    budgetField.disabled = budgetButton.disabled = false;
+  }
+});
+
 async function loadArchives() {
   const root = document.getElementById('archiveCameras');
   if (!root || _archivesLoading) return;
@@ -226,6 +272,7 @@ async function loadArchives() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Unable to load archives (${response.status})`);
     _archives = data.cameras || [];
+    showBudget(data.storage);
     root.classList.remove('s-archive-error');
     renderArchives();
     document.getElementById('archiveMsg').textContent = '';

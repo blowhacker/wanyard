@@ -1206,3 +1206,8 @@
   #locationForm .s-field-row { grid-template-columns: 1fr; gap: 6px; }
   #placeResults { margin-left: 0; }
 }
+
+.s-budget { margin-top:16px; padding:14px 0; border-block:1px solid var(--line-soft); }
+.s-budget label { font-size:13px; color:var(--txt); }
+.s-budget-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:9px 0; }
+.s-budget-row input { width:110px; height:34px; border:1px solid var(--line); border-radius:var(--r); padding:0 9px; color:var(--txt); background:var(--surf-2); font:13px var(--font-ui); }

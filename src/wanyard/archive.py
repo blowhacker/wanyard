@@ -2,7 +2,8 @@
 import asyncio
 from bisect import bisect_right
 from itertools import accumulate
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
+import heapq
 import hashlib
 import json
 import logging
@@ -90,8 +91,17 @@ def extract(root, row, target, height):
 
 
 class Store:
-    def __init__(self, root, camera):
-        self.root = root / hashlib.sha256(camera.encode()).hexdigest()
+    def __init__(self, root, camera=None):
+        self.root = root if camera is None else root / hashlib.sha256(camera.encode()).hexdigest()
+
+    @classmethod
+    def existing(cls, root):
+        # Include archives of disabled or removed cameras in the disk budget.
+        for path in root.glob("*/index.sqlite"):
+            folder = path.parent
+            if (len(folder.name) == 64 and all(c in "0123456789abcdef" for c in folder.name)
+                    and not folder.is_symlink() and not path.is_symlink()):
+                yield cls(folder)
 
     def path(self, stamp, kind="full"):
         return self.root / str(stamp // 86400000) / (str(stamp) + SUFFIX[kind])
@@ -154,6 +164,32 @@ class Store:
                 "SELECT target FROM frames WHERE target >= ?", (since - step,))}
 
 
+def enforce_budget(root, limit_bytes):
+    """Find the oldest frames across stores, then prune each store once."""
+    stores = list(Store.existing(root))
+    budgets = [store.stats()[1] for store in stores]
+    excess = sum(budgets) - limit_bytes
+    if excess <= 0:
+        return
+    # Release SQLite readers before writing. Only the capture worker mutates stores.
+    changed = set()
+    with ExitStack() as stack:
+        streams = []
+        for i, store in enumerate(stores):
+            db = stack.enter_context(store.connect())
+            cursor = db.execute("SELECT stamp,?,size FROM frames ORDER BY stamp", (i,))
+            # A partially consumed cursor can keep SQLite's read lock after close().
+            streams.append(stack.enter_context(closing(cursor)))
+        for _, i, size in heapq.merge(*streams):
+            budgets[i] -= size
+            excess -= size
+            changed.add(i)
+            if excess <= 0:
+                break
+    for i in changed:
+        stores[i].prune(0, budgets[i])
+
+
 class Archive:
     def __init__(self, timelapses):
         self.source = timelapses
@@ -161,6 +197,30 @@ class Archive:
         self.progress = {}
         self.retry_after = {}
         self.wake = asyncio.Event()
+
+    def budget(self):
+        db = self.source.source_db
+        return int(db.get_setting("timelapse_storage_gb") or 0) if db is not None else 0
+
+    def storage(self):
+        return {"limit": self.budget(),
+                "bytes": sum(store.stats()[1] for store in Store.existing(self.root))}
+
+    async def set_budget(self, request):
+        if self.source.source_db is None:
+            return JSONResponse({"error": "Settings database unavailable."}, 503)
+        if request.headers.get("content-type", "").split(";")[0] != "application/json":
+            return JSONResponse({"error": "Expected JSON."}, 415)
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        limit = data.get("limit") if isinstance(data, dict) else None
+        if type(limit) is not int or not 0 <= limit <= 1000000:
+            return JSONResponse({"error": "Enter a whole number of GB from 0 to 1,000,000."}, 400)
+        await asyncio.to_thread(self.source.source_db.set_setting, "timelapse_storage_gb", limit)
+        self.wake.set()
+        return JSONResponse(await asyncio.to_thread(self.storage))
 
     def settings(self, camera):
         db = self.source.source_db
@@ -254,6 +314,9 @@ class Archive:
                     except Exception as exc:
                         LOG.warning("Archive paused for %s", camera, exc_info=True)
                         self.progress[camera] = 0, str(exc) if isinstance(exc, ValueError) else "Capture paused. Check disk space and logs."
+                limit = await asyncio.to_thread(self.budget)
+                if limit:
+                    await asyncio.to_thread(enforce_budget, self.root, limit * 10**9)
             except Exception:
                 LOG.exception("Archive scan failed")
             try:
@@ -282,7 +345,8 @@ class Archive:
         cameras = await asyncio.to_thread(self.source.cameras)
         if not camera:
             items = await asyncio.to_thread(lambda: [self.status(c) for c in cameras])
-            return JSONResponse({"cameras": items}, headers={"Cache-Control": "no-store"})
+            storage = await asyncio.to_thread(self.storage)
+            return JSONResponse({"cameras": items, "storage": storage}, headers={"Cache-Control": "no-store"})
         if camera not in cameras:
             return JSONResponse({"error": "Unknown camera."}, 404)
         if request.method == "POST":
@@ -346,6 +410,8 @@ class Archive:
     def routes(self):
         base = "/api/archive"
         camera = base + "/{camera}"
-        return [Route(base, self.handle), Route(camera, self.handle, methods=["POST"]),
+        return [Route(base, self.handle),
+                Route("/api/settings/archive-storage", self.set_budget, methods=["POST"]),
+                Route(camera, self.handle, methods=["POST"]),
                 Route(camera + "/frames", self.handle), Route(camera + "/export", self.handle),
                 Route(camera + "/{epoch}/{kind}", self.handle)]

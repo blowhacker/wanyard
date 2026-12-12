@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css?v=nav-1">
-  <link rel="stylesheet" href="/settings.css?v=archive-1">
+  <link rel="stylesheet" href="/settings.css?v=storage-1">
   <link rel="stylesheet" href="/navigation.css?v=1">
   <script src="/navigation.js?v=unified-1"></script>
 </head>
@@ -429,10 +429,21 @@
             <div class="s-archive-head">
               <div>
                 <div class="s-card-section-head">Timelapse archive</div>
-                <p class="s-archive-intro">The oldest stills are removed when either limit is reached. Turning off archiving pauses capture and cleanup.</p>
+                <p class="s-archive-intro">The shared limit removes the oldest stills first across all cameras, including inactive ones. Original recordings are unaffected.</p>
               </div>
               <button id="archiveRefreshBtn" class="s-btn-outline" type="button">Refresh</button>
             </div>
+            <form id="archiveBudget" class="s-budget">
+              <label for="archiveMax">Max storage across all cameras (GB)</label>
+              <div class="s-budget-row">
+                <input id="archiveMax" type="number" min="0" max="1000000" step="1" inputmode="numeric" required disabled>
+                <button class="s-btn s-btn-primary" disabled>Save limit</button>
+                <span id="budgetMsg" class="s-save-msg" role="status"></span>
+              </div>
+              <div id="archiveTotal" class="s-archive-used"></div>
+              <div class="s-archive-bar" hidden><span></span></div>
+              <div class="s-archive-estimate">Enter 0 for no shared limit. Each camera’s own limits still apply.</div>
+            </form>
             <p class="s-archive-location">Daylight hours use your saved location. <a href="#location">Set location</a></p>
             <div id="archiveCameras" class="s-archive-cameras" aria-live="polite">
               <div class="s-archive-empty">Loading camera archives…</div>
@@ -561,6 +572,6 @@
     </form>
   </dialog>
 
-  <script src="/settings.js?v=unified-1"></script>
+  <script src="/settings.js?v=storage-1"></script>
 </body>
 </html>

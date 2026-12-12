@@ -1,13 +1,13 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import av
 from PIL import Image
 from starlette.requests import Request
 
-from wanyard.archive import Archive, DEFAULTS, Store, extract, samples, timed_frames, valid
+from wanyard.archive import Archive, DEFAULTS, Store, enforce_budget, extract, samples, timed_frames, valid
 from wanyard.timelapse import Timelapses
 
 
@@ -25,6 +25,38 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.archive = Archive(Timelapses(self.root, self.db, lambda: ["garden"], self.settings))
         self.archive.root = self.root
         self.store = Store(self.root, "garden")
+
+    def test_shared_budget_uses_oldest_across_cameras_and_remembers_evictions(self):
+        other = Store(self.root, "front")
+        for t, store in [(150, self.store), (210, other), (450, self.store), (510, other)]:
+            store.save(t, t*1000, Image.new("RGB", (64, 36)))
+        video = self.root / 'original.mp4'
+        video.write_bytes(b"recording")
+        remaining = self.store.path(450000).stat().st_size + other.path(510000).stat().st_size
+        enforce_budget(self.root, remaining)
+        self.assertEqual(self.archive.storage()["bytes"], remaining)
+        self.assertEqual(self.store.stats()[2], 450)
+        self.assertEqual(other.stats()[2], 510)
+        self.assertEqual(self.archive.plan("garden", DEFAULTS), [])
+        self.assertEqual(video.read_bytes(), b"recording")
+        enforce_budget(self.root, remaining)
+        self.assertEqual(self.archive.storage()["bytes"], remaining)
+
+    async def test_shared_storage_setting_roundtrip_and_validation(self):
+        settings = {}
+        self.settings.get_setting.side_effect = settings.get
+        self.settings.set_setting.side_effect = settings.__setitem__
+        self.assertEqual(self.archive.budget(), 0)
+        async def save(value):
+            request = Mock(headers={"content-type":"application/json"},
+                           json=AsyncMock(return_value={"limit":value}))
+            return await self.archive.set_budget(request)
+        for invalid in [-1, True, 1.2, None, "1", 1000001]:
+            self.assertEqual((await save(invalid)).status_code, 400)
+        for limit in [50, 0]:
+            self.assertEqual((await save(limit)).status_code, 200)
+            self.assertEqual(Archive(self.archive.source).budget(), limit)
+            self.assertTrue(self.archive.wake.is_set())
 
     def test_validation(self):
         self.assertTrue(valid(DEFAULTS))
