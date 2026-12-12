@@ -19,3 +19,14 @@ test("each full page identifies its active destination in shared navigation", ()
     assert.match(html, /<title>[^<]+ — Wanyard<\/title>/);
   }
 });
+
+test("Timelapse is the single destination for playback and export", () => {
+  const nav = read("navigation.js");
+  assert.equal(nav.match(/'\/timelapse'/g)?.length, 1);
+  assert.ok(!nav.includes("'/archive'"));
+  const player = read("timelapse.html");
+  for (const id of ["filmstrip", "timeline-window", "play", "export", "duration", "height", "download"]) {
+    assert.ok(player.includes('id="' + id + '"'), id);
+  }
+  assert.ok(read("settings.js").includes("/timelapse?camera="));
+});

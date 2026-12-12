@@ -279,7 +279,7 @@
   function preset(name) {
     document.querySelectorAll('[data-range]').forEach(button => button.classList.toggle('active', button.dataset.range === name));
     const more = $('more-ranges');
-    more.value = name || '';
+    more.value = [...more.options].some(o => o.value === name) ? name : '';
     more.classList.toggle('active', !!more.value);
     const url = new URL(location.href);
     if (name) url.searchParams.set('preset',name);
@@ -304,10 +304,16 @@
     loadFrames(name === 'all' ? null : {start,end});
   }
   function chooseCamera() {
+    const customRange = currentCamera && !new URLSearchParams(location.search).has('preset') && selection;
     currentCamera = cameras.find(c => c.id === cameraSelect.value);
     selection = null;
     frames = allFrames = recordings = [];
     render();
+    if (customRange) {
+      preset(null);
+      loadFrames(customRange);
+      return;
+    }
     const name = new URLSearchParams(location.search).get('preset');
     preset(['day','week','today','yesterday','last-hour','three-days'].includes(name) ? name : 'all');
   }
@@ -417,16 +423,24 @@
     $('create').hidden = false;
     $('export-help').textContent = custom
       ? 'Samples completed recordings at finer intervals and uses saved frames where video has expired. Missing footage may shorten the film.'
-      : 'Uses the frames on this timeline at their saved resolution. Exports at 24 fps with up to 2,400 frames.';
+      : 'Uses saved frames at 24 fps. Pick a duration to include finer detail from recordings and choose a resolution.';
   }
   duration.onchange = options;
   height.onchange = () => { clearResult(); $('create').hidden = false; };
   $('export').onclick = () => {
     if (!selection) return;
     stop();
+    let ticks = 1;
+    for (let i=0; i+1<span; i++) {
+      const gap = minutes(i);
+      ticks += gap <= 60 ? gap / tick : 1;
+    }
+    const seconds = Math.min(2400, Math.round(ticks)) / 24;
+    duration.options[0].textContent = span ? 'Auto · ' + (seconds < .1 ? '<0.1' : seconds.toFixed(1)) + ' s' : 'Auto';
     duration.options[0].disabled = !span;
     duration.value = span ? '0' : '20';
-    $('export-range').textContent = currentCamera.id + ' · ' + formatDate(selection.start) + ' – ' + formatDate(selection.end)
+    const date = new Intl.DateTimeFormat(undefined, {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+    $('export-range').textContent = currentCamera.id + ' · ' + date.formatRange(new Date(selection.start*1000), new Date(selection.end*1000))
       + (daylightToggle.checked ? ' · Daylight only' : '');
     options();
     dialog.showModal();

@@ -121,7 +121,6 @@ body { background:var(--bg-stage); }
   .frame-tile::after { font-size:8px; }
 }
 @media(max-width:480px) {
-  .back-link span { display:none; }
   .notice:empty { min-height:10px; padding:0; }
   .timeline-panel,.viewer-grid { margin-top:0; }
   .timeline-panel { margin-top:10px; }
@@ -132,7 +131,7 @@ body { background:var(--bg-stage); }
   .frame-tile { height:56px; }
 }
 #more-ranges { height:27px; width:64px; padding:2px; border:0; color:var(--txt-2); font-size:11px; }
-#more-ranges.active { color:var(--amber); }
+#more-ranges.active { color:var(--amber); width:110px; }
 #export-dialog { width:min(480px,94vw); max-height:92dvh; overflow:auto; margin:auto; padding:22px; color:var(--txt); background:var(--surf); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:0 15px 70px #0008; }
 #export-dialog::backdrop { background:#000a; }
 #export-dialog [hidden] { display:none; }
@@ -153,3 +152,13 @@ body { background:var(--bg-stage); }
 #export-dialog video { max-height:36vh; background:black; }
 @media(max-width:1050px) { .archive-controls { grid-template-columns:1fr 1fr; } }
 @media(max-width:650px) { .archive-controls { grid-template-columns:minmax(0,1fr) auto; } .range-presets button { padding:4px; } }
+
+@media(min-width:651px) and (max-width:1050px) {
+  .photo-stage { height:clamp(300px,calc(100dvh - 456px),750px); }
+}
+@media(max-width:390px) {
+  #more-ranges.active { width:85px; }
+  .range-presets { gap:1px; }
+  .range-presets button { padding:3px; }
+  .options select { padding:8px 4px; }
+}

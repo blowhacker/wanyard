@@ -75,7 +75,7 @@ when less than 2 GB is free. Video cleanup is independent.
 
 ### Exporting MP4
 
-Select **Export MP4** on the same screen. **As shown** uses the saved
+Select **Export MP4** on the same screen. **Auto** shows the estimated duration and uses the saved
 frames in the selected range. Choose a 15, 20, 30 or 60 second film to
 sample recordings at 30 fps and select 720p or 1080p. The renderer fills
 older portions of the range from saved frames where recordings have expired.

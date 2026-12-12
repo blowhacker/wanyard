@@ -7,7 +7,7 @@
   <title>Timelapse — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
   <link rel="stylesheet" href="/app.css?v=archive-2">
-  <link rel="stylesheet" href="/timelapse.css?v=unified-1">
+  <link rel="stylesheet" href="/timelapse.css?v=unified-2">
   <link rel="stylesheet" href="/navigation.css?v=archive-2">
   <script src="/navigation.js?v=unified-1" defer></script>
 </head>
@@ -62,7 +62,7 @@
     <p id="export-range"></p>
     <div class="options">
       <label>Duration<select id="duration">
-        <option value="0">As shown</option><option value="15">15 seconds</option><option value="20">20 seconds</option>
+        <option value="0">Auto</option><option value="15">15 seconds</option><option value="20">20 seconds</option>
         <option value="30">30 seconds</option><option value="60">60 seconds</option>
       </select></label>
       <label>Resolution<select id="height"><option value="0">Original</option><option value="720">720p</option><option value="1080">1080p</option></select></label>
@@ -76,6 +76,6 @@
     <footer><button id="cancel-export" hidden>Cancel</button><button id="create" class="primary">Create MP4</button><a id="download" class="primary" hidden>Download MP4 ↓</a></footer>
   </dialog>
   <script src="/hls.min.js" defer></script>
-  <script src="/timelapse.js?v=unified-1" defer></script>
+  <script src="/timelapse.js?v=unified-2" defer></script>
 </body>
 </html>
