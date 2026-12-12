@@ -38,12 +38,12 @@ body { background:var(--bg-stage); }
 .frame-count { margin-top:6px; color:var(--txt); font:500 25px var(--font-mono); letter-spacing:-.06em; }
 .frame-count span { color:var(--txt-3); font-size:13px; }
 .recording-status { margin-top:7px; color:var(--txt-2); font-size:11px; line-height:1.45; }
-.play-controls { display:grid; grid-template-columns:38px 1fr 32px 32px; align-items:center; gap:5px; margin-top:22px; }
+.play-controls { display:grid; grid-template-columns:38px 1fr 32px 32px; align-items:end; gap:5px; margin-top:22px; }
 .play-controls button { width:32px; height:32px; border:1px solid var(--line); border-radius:var(--r); background:var(--surf); color:var(--txt); font-size:17px; cursor:pointer; }
 .play-controls .play-button { width:38px; color:var(--amber); }
 .play-controls button:disabled,.export-button:disabled { opacity:.45; cursor:not-allowed; }
 .play-controls label { color:var(--txt-3); font-size:10px; }
-.play-controls select { display:block; width:100%; margin-top:4px; padding:4px; }
+.play-controls select { display:block; width:100%; height:32px; margin-top:4px; padding:4px; }
 .keyboard-hint { margin-top:12px; color:var(--txt-3); font-size:9px; text-align:center; white-space:nowrap; }
 .keyboard-hint span { color:var(--line); }
 .export-button { display:flex; align-items:center; justify-content:space-between; width:100%; margin-top:auto; padding:10px 11px; border:1px solid var(--amber-ring); border-radius:var(--r); background:var(--amber-soft); color:var(--amber); font:500 12px var(--font-ui); cursor:pointer; }
