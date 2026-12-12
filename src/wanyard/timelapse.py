@@ -112,7 +112,7 @@ class Timelapses:
             job.status.update(state="error", error="Unable to encode this range.")
         finally:
             if job.cancel.is_set():
-                job.status.update(state="cancelled")
+                job.status = {"state": "cancelled", "progress": job.status["progress"]}
             if job.status["state"] != "done":
                 job.folder.cleanup()
             asyncio.get_running_loop().call_later(3600, self.expire, ident)

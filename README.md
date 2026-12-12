@@ -40,6 +40,17 @@ docker compose up --build -d
   PLY export
 - Auto-cleanup of old footage by age or disk usage
 
+## Timelapse
+
+Open **Timelapse** from a camera viewer or visit `/timelapse`. Pick up to seven
+days of recorded footage, then choose the film length and resolution. The default
+samples yesterday from 07:00 to 17:00 in the browser's time zone at 30 fps for
+a 20-second film. Missing samples and unfinished segments shorten the film.
+
+The viewer renders one film at a time. It keeps up to four recent results for
+one hour or until the viewer restarts. Download the silent MP4 to keep it.
+Speed and timestamp controls affect playback only.
+
 ## Spatial views (experimental)
 
 Spatial views require the GPU Compose override, an NVIDIA CUDA GPU, and a VGGT
