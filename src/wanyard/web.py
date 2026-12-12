@@ -21,7 +21,7 @@ from starlette.background import BackgroundTask
 from starlette.applications import Starlette
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -1009,6 +1009,7 @@ def make_app(
         source_db=source_db,
     )
     archive = Archive(timelapses)
+    timelapses.archive = archive
     spatial_store = SpatialStore(
         Path(os.environ.get("WANYARD_SPATIAL_DIR", "data/spatial"))
     )
@@ -3294,8 +3295,10 @@ def make_app(
     routes = [
         *timelapses.routes(),
         *archive.routes(),
-        Route("/archive", lambda r: FileResponse(
-            static_dir / "archive.html", headers={"Cache-Control": "no-cache"})),
+        Route("/archive", lambda r: RedirectResponse(
+            "/timelapse" + ("?" + r.url.query if r.url.query else ""))),
+        Route("/archive.html", lambda r: RedirectResponse(
+            "/timelapse" + ("?" + r.url.query if r.url.query else ""))),
         Route("/timelapse", lambda r: FileResponse(
             static_dir / "timelapse.html", headers={"Cache-Control": "no-cache"})),
         Route("/video/webrtc/{source_path}/whep", serve_webrtc_whep, methods=["POST"]),

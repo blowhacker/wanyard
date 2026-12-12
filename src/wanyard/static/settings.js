@@ -103,8 +103,8 @@ function renderArchives() {
     enabledLabel.append(enabled, enabledText);
     const footageLink = document.createElement('a');
     footageLink.className = 's-archive-link';
-    footageLink.href = `/archive?camera=${encodeURIComponent(camera.id)}`;
-    footageLink.textContent = 'Open archive →';
+    footageLink.href = `/timelapse?camera=${encodeURIComponent(camera.id)}`;
+    footageLink.textContent = 'Open timelapse →';
     header.append(title, enabledLabel, footageLink);
 
     const controls = document.createElement('div');

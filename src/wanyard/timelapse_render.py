@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 import math
 import os
 import subprocess
@@ -24,6 +25,8 @@ def render(
     cancelled: threading.Event,
     on_frame: Callable[[float], None] | None = None,
     windows: list[tuple[float, float]] | None = None,
+    stills=None,
+    store=None,
 ) -> list[float]:
     """Render a silent 30fps timelapse and return each frame's source epoch.
 
@@ -81,9 +84,9 @@ def render(
     completed = 0
     progress(0)
 
-    def send_frame(frame, epoch: float) -> None:
+    def send_frame(frame, epoch: float, hold=False) -> None:
         nonlocal last_time
-        if epoch < start or epoch >= end or epoch <= last_time + 1e-6:
+        if epoch < start or epoch >= end or epoch < last_time or (not hold and epoch <= last_time + 1e-6):
             return
         scaled = frame.reformat(width=width, height=height, format="yuv420p")
         assert encoder.stdin is not None
@@ -93,77 +96,86 @@ def render(
             on_frame(epoch)
         last_time = epoch
 
-    try:
-        # Process all targets for a segment together, keeping each container
-        # open once even when many output frames come from it.
-        by_row: dict[int, list[tuple[float, float, float]]] = {}
-        row_index = 0
-        for target, lo, hi in targets:
-            while row_index < len(resolved_rows) and resolved_rows[row_index][3] <= target:
-                row_index += 1
-            if row_index < len(resolved_rows) and resolved_rows[row_index][2] <= target:
-                by_row.setdefault(row_index, []).append((target, lo, hi))
-
-        for index, (_, path, epoch, segment_end) in enumerate(resolved_rows):
-            previous = completed
-            wanted = by_row.get(index, ())
-            if not wanted:
-                continue
+    def decode(stream, container, target, lo, hi, epoch, segment_end):
+        offset = max(0.0, target - epoch)
+        container.seek(int(offset / float(stream.time_base)), stream=stream,
+                       backward=True, any_frame=False)
+        chosen = None
+        for frame in container.decode(stream):
             if cancelled.is_set():
                 raise InterruptedError("Timelapse render cancelled")
-            try:
-                with av.open(os.fspath(path)) as container:
-                    if not container.streams.video:
-                        completed = previous + len(wanted)
-                        continue
-                    stream = container.streams.video[0]
-                    stream.thread_count = 1
-                    accurate = step < 3.0
-                    stream.codec_context.skip_frame = "DEFAULT" if accurate else "NONKEY"
-                    for target, lo, hi in wanted:
-                        if cancelled.is_set():
-                            raise InterruptedError("Timelapse render cancelled")
-                        offset = max(0.0, target - epoch)
-                        container.seek(int(offset / float(stream.time_base)), stream=stream,
-                                       backward=True, any_frame=False)
-                        decoded = iter(container.decode(stream))
-                        chosen = None
-                        chosen_epoch = None
-                        for frame in decoded:
-                            if cancelled.is_set():
-                                raise InterruptedError("Timelapse render cancelled")
-                            if frame.time is None:
-                                continue
-                            frame_epoch = epoch + float(frame.time)
-                            if frame_epoch < epoch - 0.05 or frame_epoch >= segment_end + 0.1:
-                                continue
-                            # A backward seek can return a keyframe before sunrise.
-                            if frame_epoch < lo:
-                                continue
-                            if frame_epoch >= hi:
-                                break
-                            if not accurate:
-                                chosen, chosen_epoch = frame, frame_epoch
-                                break
-                            # Decode forward to target and retain the closest
-                            # neighboring frame rather than an arbitrary keyframe.
-                            if chosen is None or abs(frame_epoch - target) + 1e-6 < abs(chosen_epoch - target):
-                                chosen, chosen_epoch = frame, frame_epoch
-                            if frame_epoch >= target:
-                                break
-                        if chosen is not None:
-                            send_frame(chosen, chosen_epoch)
-                        completed += 1
-                        progress(min(99, int(completed * 100 / frame_count)))
-            except InterruptedError:
-                raise
-            except BrokenPipeError:
-                raise
-            except (av.error.FFmpegError, OSError):
-                # Corrupt or transiently unreadable segments should leave a
-                # gap in the film rather than aborting an otherwise useful render.
-                completed = previous + len(wanted)
-                progress(min(99, int(completed * 100 / frame_count)))
+            if frame.time is None:
+                continue
+            ts = epoch + float(frame.time)
+            if ts < max(lo, epoch - .05) or ts >= segment_end + .1:
+                continue
+            if ts >= hi:
+                break
+            if step >= 3:
+                return frame, ts
+            if chosen is None or abs(ts-target) + 1e-6 < abs(chosen[1]-target):
+                chosen = frame, ts
+            if ts >= target:
+                break
+        return chosen
+
+    def source_frames():
+        # Walk targets in time order, reusing the open segment between seeks.
+        index = 0
+        container = stream = None
+        opened = -1
+        try:
+            for target, lo, hi in targets:
+                if cancelled.is_set():
+                    raise InterruptedError("Timelapse render cancelled")
+                while index < len(resolved_rows) and resolved_rows[index][3] <= target:
+                    index += 1
+                chosen = None
+                if index < len(resolved_rows) and resolved_rows[index][2] <= target:
+                    _, path, epoch, segment_end = resolved_rows[index]
+                    try:
+                        if opened != index:
+                            if container:
+                                container.close()
+                            opened, stream, container = index, None, None
+                            container = av.open(os.fspath(path))
+                            if container.streams.video:
+                                stream = container.streams.video[0]
+                                stream.thread_count = 1
+                                stream.codec_context.skip_frame = "DEFAULT" if step < 3 else "NONKEY"
+                        if stream:
+                            chosen = decode(stream, container, target, lo, hi, epoch, segment_end)
+                    except InterruptedError:
+                        raise
+                    except (av.error.FFmpegError, OSError):
+                        pass
+                yield target, lo, hi, chosen
+        finally:
+            if container:
+                container.close()
+
+    try:
+        cached = None
+        for completed, (target, lo, hi, chosen) in enumerate(source_frames(), 1):
+            if chosen and chosen[1] > last_time:
+                send_frame(*chosen)
+            elif stills:
+                # Keep repeated samples of a sparse still for their allotted time.
+                pos = bisect_left(stills, target)
+                nearby = [t for t in stills[max(0, pos-1):pos+1]
+                          if lo <= t < hi and t >= last_time and abs(t-target) <= 3603]
+                if nearby:
+                    ts = min(nearby, key=lambda t: abs(t-target))
+                    if cached is None or cached[0] != ts:
+                        from PIL import Image
+                        try:
+                            with Image.open(store.path(round(ts*1000))) as image:
+                                cached = ts, av.VideoFrame.from_image(image.convert("RGB"))
+                        except OSError:
+                            cached = None
+                    if cached:
+                        send_frame(cached[1], ts, hold=True)
+            progress(min(99, int(completed * 100 / frame_count)))
 
         if not actual_times:
             raise ValueError("No readable video frames were found in the selected time range")

@@ -53,7 +53,8 @@ still exist. Existing frames are kept, including those whose videos expired.
 The worker respects daylight, age and previous storage evictions. Disabling
 capture also pauses archive cleanup.
 
-Open **Archive** at `/archive` to play immediately. Hover to preview, click or
+Open **Timelapse** at `/timelapse` to play saved frames immediately. Old
+`/archive` links redirect here. Hover to preview, click or
 drag to select, and scroll to zoom. Use Space to play or pause, arrow keys
 to step, and F for fullscreen. Playback and export follow the time between
 captures. A five-minute interval plays for five times as long as a one-minute
@@ -72,13 +73,15 @@ the camera's limits. Zero days removes the age limit. The storage cap counts
 image bytes, excluding filesystem overhead and the index. Capture pauses
 when less than 2 GB is free. Video cleanup is independent.
 
-### Rendering from recordings
+### Exporting MP4
 
-Open **Timelapse** from a camera viewer or visit `/timelapse`. Choose a range,
-film length and resolution. **All available** spans the first through the last
-completed recordings available for the selected camera. The default
-samples yesterday from 07:00 to 17:00 in the browser's time zone at 30 fps for
-a 20-second film. Missing samples and unfinished segments shorten the film.
+Select **Export MP4** on the same screen. **As shown** uses the saved
+frames in the selected range. Choose a 15, 20, 30 or 60 second film to
+sample recordings at 30 fps and select 720p or 1080p. The renderer fills
+older portions of the range from saved frames where recordings have expired.
+Gaps without either source can shorten the result. Cameras without archived
+frames can still export completed recordings. The time range applies to
+both playback and export. Zooming the strip changes only the view.
 
 **Daylight only** samples each day from approximate sunrise to sunset. It
 uses the location saved under **Settings → Location** across cameras and browsers.
@@ -92,14 +95,13 @@ and run `python3 scripts/build_places.py <download-directory>`.
 
 Sunrise and sunset are computed locally
 using [NOAA solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF).
-The Yesterday preset covers the whole daylight period when enabled. Custom
-ranges keep their boundaries, and nights consume no playback time.
+When daylight filtering is enabled, nights consume no playback time.
 
-A streaming preview starts during rendering on supported browsers. Pause and
+A streaming preview starts during custom rendering on supported browsers. Pause and
 select **Open recording** to view the source camera at that frame in a new tab.
 The viewer renders one film at a time. It keeps up to four recent results for
 one hour or until the viewer restarts. Download the silent MP4 to keep it.
-Speed and timestamp controls affect playback only.
+The playback speed control does not change exported films.
 
 ## Spatial views (experimental)
 

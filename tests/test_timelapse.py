@@ -127,6 +127,22 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
             response = await self.service.status(Mock(method="DELETE", path_params={"id": ident}))
             self.assertEqual(json.loads(response.body)["state"], "cancelled")
 
+    async def test_custom_export_includes_older_stills_without_holding_overnight(self):
+        self.service.archive = Mock()
+        self.service.archive.stills.return_value = (Mock(), [100., 400., 700.])
+        self.db.list_segments.return_value = [
+            dict(source_id="garden", media_epoch=90000, duration_sec=600, end_ts=90600)]
+        with patch("wanyard.timelapse.render", return_value=[100., 90002.]) as encoder:
+            response = await self.create(include_stills=True, end=90700)
+            job = self.service.jobs[json.loads(response.body)["id"]]
+            await job.task
+            self.assertEqual(encoder.call_args.kwargs["windows"], [(100, 700.001), (90000, 90600)])
+            self.assertEqual(encoder.call_args.kwargs["stills"], [100., 400., 700.])
+            self.db.list_segments.return_value = []
+            response = await self.create(include_stills=True, end=90700)
+            await self.service.jobs[json.loads(response.body)["id"]].task
+            self.assertEqual(encoder.call_args.kwargs["windows"], [(100, 700.001)])
+
     async def test_no_completed_recording(self):
         self.db.list_segments.return_value[0]["end_ts"] = None
         self.assertEqual((await self.create()).status_code, 400)
@@ -168,3 +184,17 @@ class RenderTests(unittest.TestCase):
             with av.open(str(root / "out.mp4")) as movie:
                 self.assertEqual(movie.streams.video[0].frames, 30)
                 self.assertFalse(movie.streams.audio)
+
+            from PIL import Image
+            from wanyard.archive import Store
+            store = Store(root, "garden")
+            store.save(98, 98000, Image.new("RGB", (160, 90), "red"))
+            store.save(99, 99000, Image.new("RGB", (160, 90), "blue"))
+            times = render(root, rows, 98, 102, 2, 180, root / "mixed.mp4",
+                           lambda value: None, threading.Event(), stills=[98, 99], store=store)
+            self.assertEqual(len(times), 60)
+            self.assertEqual(times[0], 98)
+            self.assertIn(99, times)
+            self.assertGreater(times[-1], 101)
+            with av.open(str(root / "mixed.mp4")) as movie:
+                self.assertEqual(movie.streams.video[0].frames, 60)

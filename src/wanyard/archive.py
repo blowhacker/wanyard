@@ -261,12 +261,16 @@ class Archive:
             except asyncio.TimeoutError:
                 pass
 
-    def manifest(self, camera, start, end):
+    def stills(self, camera, start, end):
         store = Store(self.root, camera)
         with store.connect() as db:
             frames = [r[0]/1000 for r in db.execute(
                 "SELECT stamp FROM frames WHERE stamp BETWEEN ? AND ? ORDER BY stamp",
                 (round(start*1000), round(end*1000)))]
+        return store, frames
+
+    def manifest(self, camera, start, end):
+        _, frames = self.stills(camera, start, end)
         location = self.source.saved_location()
         sun = windows(location, frames[0], frames[-1] + .001) if frames else []
         recordings = sorted((r["media_epoch"], r["media_epoch"] + r["duration_sec"])

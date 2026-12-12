@@ -22,6 +22,9 @@
   let allFrames = [];
   let frames = [];
   let recordings = [];
+  let selection = null;
+  const query = new URLSearchParams(location.search);
+  daylightToggle.checked = query.get('daylight') === '1';
   let daylightIntervals = [];
   let selectedIndex = -1;
   let previewIndex = -1;
@@ -219,7 +222,9 @@
     tick = 60;
     for (let i=0; i+1<span; i++) tick = Math.min(tick, minutes(i));
     timeline.setAttribute('aria-valuemax', Math.max(1, span));
-    for (const id of ['play','step-back','step-forward','export','zoom-in','zoom-out','zoom-value']) $(id).disabled = !span;
+    const recorded = selection && recordings.some(([a,b]) => a < selection.end && b > selection.start);
+    $('export').disabled = !selection || (!recorded && !span);
+    for (const id of ['play','step-back','step-forward','zoom-in','zoom-out','zoom-value']) $(id).disabled = !span;
     timelineEmpty.classList.toggle('hidden', !!span);
     $('export-error').textContent = '';
     drawStrip();
@@ -236,12 +241,15 @@
       stageEmpty.classList.remove('hidden');
       originalLink.classList.add('hidden');
       for (const id of ['frame-count','frame-time','recording-status','timeline-start','timeline-end','timeline-summary','scrub-label']) $(id).textContent = '';
-      setNotice(currentCamera.enabled ? 'No frames in this range.' : 'Archiving is off for this camera. Enable it in Archive settings.');
+      stageEmpty.lastElementChild.textContent = recorded ? 'Recordings available for export' : 'No frames in this range';
+      setNotice(recorded ? 'Choose Export MP4 to create a timelapse from recordings.' :
+        currentCamera.enabled ? 'No frames in this range.' : 'Enable still capture in Archive settings for instant playback.');
     }
   }
 
   async function loadFrames(range) {
     stop();
+    selection = null;
     const seq = ++frameRequest;
     const camera = currentCamera;
     const params = new URLSearchParams(range || {});
@@ -255,9 +263,13 @@
       daylightIntervals = data.daylight;
       daylightToggle.closest('.daylight-control').classList.toggle('hidden', !data.hasLocation);
       if (!data.hasLocation) daylightToggle.checked = false;
-      if (!range && allFrames.length) {
-        startInput.value = localValue(allFrames[0]);
-      }
+      if (!range) {
+        const start = Math.min(allFrames[0] ?? Infinity, recordings[0]?.[0] ?? Infinity);
+        if (Number.isFinite(start)) {
+          startInput.value = localValue(start);
+          selection = {start, end: Date.now()/1000};
+        }
+      } else selection = range;
       render();
     } catch (error) {
       if (seq !== frameRequest) return;
@@ -266,26 +278,45 @@
   }
   function preset(name) {
     document.querySelectorAll('[data-range]').forEach(button => button.classList.toggle('active', button.dataset.range === name));
+    const more = $('more-ranges');
+    more.value = name || '';
+    more.classList.toggle('active', !!more.value);
+    const url = new URL(location.href);
+    if (name) url.searchParams.set('preset',name);
+    else url.searchParams.delete('preset');
+    url.searchParams.set('camera',currentCamera.id);
+    history.replaceState(null,'',url);
     if (!name) return;
-    const end = Date.now()/1000;
-    const start = name === 'all' ? currentCamera.oldest || end : end - (name === 'week' ? 7 : 1)*DAY;
+    let end = Date.now()/1000;
+    let start = name === 'all' ? currentCamera.oldest || end : end - (name === 'week' ? 7 : 1)*DAY;
+    if (name === 'last-hour') start = end - 3600;
+    if (['today','yesterday','three-days'].includes(name)) {
+      const midnight = new Date();
+      midnight.setHours(0,0,0,0);
+      if (name !== 'today') {
+        end = midnight.getTime()/1000;
+        midnight.setDate(midnight.getDate() - (name === 'three-days' ? 3 : 1));
+      }
+      start = midnight.getTime()/1000;
+    }
     startInput.value = localValue(start);
     endInput.value = localValue(end);
     loadFrames(name === 'all' ? null : {start,end});
   }
   function chooseCamera() {
     currentCamera = cameras.find(c => c.id === cameraSelect.value);
-    document.querySelector('.back-link').href = '/timelapse?camera=' + encodeURIComponent(currentCamera.id);
-    history.replaceState(null, '', '/archive?camera=' + encodeURIComponent(currentCamera.id));
-    frames = allFrames = [];
+    selection = null;
+    frames = allFrames = recordings = [];
     render();
-    preset('all');
+    const name = new URLSearchParams(location.search).get('preset');
+    preset(['day','week','today','yesterday','last-hour','three-days'].includes(name) ? name : 'all');
   }
+  $('more-ranges').onchange = event => preset(event.target.value || 'all');
   async function init() {
     try {
       cameras = (await responseJson(await fetch('/api/archive'))).cameras;
       if (!cameras.length) throw new Error('No recording cameras available.');
-      cameraSelect.replaceChildren(...cameras.map(c => new Option(c.id + (c.enabled ? '' : ' · off'), c.id)));
+      cameraSelect.replaceChildren(...cameras.map(c => new Option(c.id, c.id)));
       const id = new URLSearchParams(location.search).get('camera');
       cameraSelect.value = (cameras.find(c => c.id === id) || cameras.find(c => c.enabled) || cameras[0]).id;
       cameraSelect.disabled = false;
@@ -301,9 +332,15 @@
     preset(null);
     const start = epochValue(startInput.value), end = epochValue(endInput.value)+59.999;
     if (end >= start) loadFrames({start,end});
-    else { setNotice('Choose a valid start and end time.', true); $('export').disabled = true; }
+    else { ++frameRequest; selection = null; setNotice('Choose a valid start and end time.', true); $('export').disabled = true; }
   };
-  daylightToggle.onchange = render;
+  daylightToggle.onchange = () => {
+    const url = new URL(location.href);
+    if (daylightToggle.checked) url.searchParams.set('daylight','1');
+    else url.searchParams.delete('daylight');
+    history.replaceState(null,'',url);
+    render();
+  };
 
   function fraction(event) {
     const box = timeline.getBoundingClientRect();
@@ -346,30 +383,156 @@
     if (!event.target.closest('a,button') && !originalLink.classList.contains('hidden')) originalLink.click();
   };
   document.addEventListener('keydown', event => {
+    if (dialog.open) return;
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName) || event.isComposing || !span) return;
     if (event.key === 'ArrowLeft') { event.preventDefault(); $('step-back').click(); }
     else if (event.key === 'ArrowRight') { event.preventDefault(); $('step-forward').click(); }
     else if (event.code === 'Space') { event.preventDefault(); toggle(); }
     else if (event.key === 'f') $('fullscreen').click();
   });
-  $('export').onclick = async () => {
-    if (!span) return;
-    const button = $('export');
-    const params = new URLSearchParams({start:frames[0], end:frames.at(-1), daylight:daylightToggle.checked ? 1 : 0, fps:24});
-    button.disabled = true;
-    button.textContent = 'Preparing MP4…';
-    $('export-error').textContent = '';
+  const dialog = $('export-dialog'), video = $('result');
+  const duration = $('duration'), height = $('height');
+  let job = null, stream = null, downloadURL = null, sourceTimes = [];
+
+  function clearResult() {
+    stream?.destroy();
+    stream = null;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    video.hidden = true;
+    if (downloadURL) URL.revokeObjectURL(downloadURL);
+    downloadURL = null;
+    sourceTimes = [];
+    $('result-time').textContent = $('export-error').textContent = $('job-state').textContent = '';
+    $('result-jump').hidden = $('download').hidden = true;
+    $('download').removeAttribute('href');
+  }
+  function options() {
+    clearResult();
+    const custom = Number(duration.value) > 0;
+    height.options[0].disabled = custom;
+    height.value = custom ? '1080' : '0';
+    height.disabled = !custom;
+    $('create').hidden = false;
+    $('export-help').textContent = custom
+      ? 'Samples completed recordings at finer intervals and uses saved frames where video has expired. Missing footage may shorten the film.'
+      : 'Uses the frames on this timeline at their saved resolution. Exports at 24 fps with up to 2,400 frames.';
+  }
+  duration.onchange = options;
+  height.onchange = () => { clearResult(); $('create').hidden = false; };
+  $('export').onclick = () => {
+    if (!selection) return;
+    stop();
+    duration.options[0].disabled = !span;
+    duration.value = span ? '0' : '20';
+    $('export-range').textContent = currentCamera.id + ' · ' + formatDate(selection.start) + ' – ' + formatDate(selection.end)
+      + (daylightToggle.checked ? ' · Daylight only' : '');
+    options();
+    dialog.showModal();
+  };
+  function busy(active) {
+    $('progress').hidden = $('cancel-export').hidden = !active;
+    $('create').hidden = active || !$('download').hidden;
+    duration.disabled = active;
+    height.disabled = active || !Number(duration.value);
+  }
+  function cancelExport() {
+    if (!job) return;
+    const task = job;
+    job = null;
+    task.controller.abort();
+    if (task.url) fetch(task.url, {method:'DELETE'}).catch(()=>{});
+    clearResult();
+    busy(false);
+    $('job-state').textContent = 'Export cancelled.';
+  }
+  $('cancel-export').onclick = cancelExport;
+  $('dismiss').onclick = () => dialog.close();
+  dialog.onclose = () => { cancelExport(); clearResult(); };
+  function updateResultTime() {
+    const ts = sourceTimes[Math.floor(video.currentTime*30)];
+    $('result-time').textContent = ts ? formatDate(ts) : '';
+    const link = $('result-jump');
+    link.hidden = !video.paused || !ts || !recordings.some(([a,b]) => a <= ts && ts < b);
+    if (!link.hidden) link.href = '/?source=' + encodeURIComponent(currentCamera.id) + '&ts=' + ts;
+  }
+  for (const name of ['timeupdate','pause','play','seeked']) video.addEventListener(name,updateResultTime);
+  function previewJob(url) {
+    const src = url + '/preview/preview.m3u8';
+    if (window.Hls?.isSupported()) {
+      stream = new Hls({startPosition:0, lowLatencyMode:false, liveSyncDurationCount:90});
+      stream.loadSource(src);
+      stream.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = src;
+    else return;
+    video.hidden = false;
+    video.play().catch(()=>{});
+  }
+  async function renderJob(task, camera, signal) {
+    const payload = {camera, start:Math.floor(selection.start), end:Math.ceil(selection.end),
+      daylight:daylightToggle.checked, duration:Number(duration.value), height:Number(height.value), include_stills:true};
+    const data = await responseJson(await fetch('/api/timelapse/jobs', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    }));
+    task.url = '/api/timelapse/jobs/' + encodeURIComponent(data.id);
+    if (signal.aborted) {
+      await fetch(task.url, {method:'DELETE'});
+      return;
+    }
+    while (!signal.aborted) {
+      const status = await responseJson(await fetch(task.url,{signal}));
+      if (signal.aborted) return;
+      if (status.times) sourceTimes = status.times;
+      if (status.state === 'done') {
+        $('job-state').textContent = status.missing ? 'Ready · ' + status.missing + ' missing samples skipped.' : 'Ready to download';
+        return task.url + '/film.mp4';
+      }
+      if (status.state !== 'running') throw new Error(status.error || 'Export cancelled.');
+      if (status.preview && video.hidden) previewJob(task.url);
+      $('progress').value = status.progress;
+      $('job-state').textContent = 'Rendering · ' + status.progress + '%';
+      await new Promise(resolve => setTimeout(resolve,700));
+    }
+  }
+  $('create').onclick = async () => {
+    if (job || !selection) return;
+    const task = job = {controller:new AbortController()};
+    const signal = task.controller.signal;
     const camera = currentCamera.id;
+    clearResult();
+    busy(true);
+    $('progress').removeAttribute('value');
+    $('job-state').textContent = 'Preparing MP4…';
     try {
-      const response = await fetch('/api/archive/' + encodeURIComponent(camera) + '/export?' + params);
-      if (!response.ok) await responseJson(response);
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(await response.blob());
-      link.download = 'wanyard-' + camera + '.mp4';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-    } catch (error) { $('export-error').textContent = error.message; }
-    finally { button.disabled = !span; button.textContent = 'Export MP4 ↓'; }
+      let url;
+      if (Number(duration.value)) {
+        url = await renderJob(task, camera, signal);
+      } else {
+        const params = new URLSearchParams({start:frames[0],end:frames.at(-1),daylight:daylightToggle.checked ? 1 : 0,fps:24});
+        const response = await fetch('/api/archive/' + encodeURIComponent(camera) + '/export?' + params,{signal});
+        if (!response.ok) await responseJson(response);
+        const blob = await response.blob();
+        if (signal.aborted) return;
+        url = downloadURL = URL.createObjectURL(blob);
+        $('job-state').textContent = 'Ready to download';
+      }
+      if (signal.aborted) return;
+      const position = video.currentTime, paused = !video.hidden && video.paused;
+      stream?.destroy();
+      stream = null;
+      video.hidden = false;
+      video.src = url;
+      if (position) video.currentTime = position;
+      if (!paused) video.play().catch(()=>{});
+      $('download').href = url;
+      $('download').download = 'wanyard-' + camera + '.mp4';
+      $('download').hidden = false;
+    } catch (error) {
+      if (!signal.aborted) { clearResult(); $('export-error').textContent = error.message; }
+    } finally {
+      if (job === task) { job = null; busy(false); }
+    }
   };
   window.addEventListener('pagehide', stop);
   init();

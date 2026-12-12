@@ -6,357 +6,76 @@
   <meta name="theme-color" content="#0e1015">
   <title>Timelapse — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
-  <link rel="stylesheet" href="/app.css?v=nav-1">
-  <link rel="stylesheet" href="/timelapse.css?v=nav-1">
-  <script src="/hls.min.js"></script>
-  <link rel="stylesheet" href="/navigation.css?v=1">
-  <script src="/navigation.js?v=archive-1"></script>
+  <link rel="stylesheet" href="/app.css?v=archive-2">
+  <link rel="stylesheet" href="/timelapse.css?v=unified-1">
+  <link rel="stylesheet" href="/navigation.css?v=archive-2">
+  <script src="/navigation.js?v=unified-1" defer></script>
 </head>
 <body>
-  <header class="wy-header">
-    <wanyard-nav page="timelapse"></wanyard-nav>
+  <header class="wy-header"><wanyard-nav page="timelapse"></wanyard-nav>
+    <a class="settings-link" href="/settings#archive" aria-label="Archive settings" title="Archive settings">Archive settings ↗</a>
   </header>
-  <main>
-    <div class="layout">
-      <form id="render-form" class="tl-settings">
-        <div class="field"><label for="camera">Camera</label><select id="camera" required disabled><option value="">Loading cameras…</option></select></div>
-        <div class="field">
-          <label for="preset">Time range</label>
-          <select id="preset">
-            <option value="yesterday" selected>Yesterday · 07:00–17:00</option>
-            <option value="today">Today · midnight–now</option>
-            <option value="last-hour">Last hour</option>
-            <option value="three-days">Previous 3 days</option>
-            <option value="all">All available</option>
-            <option value="custom">Custom range</option>
-          </select>
+  <main class="archive-page">
+    <h1 class="sr-only">Timelapse</h1>
+    <section class="archive-controls" aria-label="Timelapse filters">
+      <label class="control camera-control">Camera<select id="camera" disabled><option>Loading cameras…</option></select></label>
+      <div class="control range-control">
+        <span class="control-label">Date range</span>
+        <div class="range-fields"><label class="sr-only" for="range-start">From</label><input id="range-start" type="datetime-local"><span>to</span><label class="sr-only" for="range-end">To</label><input id="range-end" type="datetime-local"></div>
+      </div>
+      <div class="control view-control"><span class="control-label">View</span><div class="range-presets" role="group" aria-label="Quick date range"><button type="button" data-range="day" class="active">24 hours</button><button type="button" data-range="week">7 days</button><button type="button" data-range="all">All available</button><select id="more-ranges" aria-label="More date ranges"><option value="">More</option><option value="last-hour">Last hour</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="three-days">Previous 3 days</option></select></div></div>
+      <label class="control daylight-control"><span class="control-label">Light</span><span class="check-wrap"><input id="daylight-only" type="checkbox"><span>Daylight only</span></span></label>
+    </section>
+    <div id="notice" class="notice" role="status"></div>
+    <section class="viewer-grid" aria-label="Timelapse viewer">
+      <div class="photo-stage" id="photo-stage">
+        <img id="frame-preview" alt="" draggable="false">
+        <div class="stage-empty" id="stage-empty"><span class="empty-icon">◌</span><span>No frames in this range</span></div>
+        <div class="stage-overlay"><time id="frame-time">—</time><a id="original-link" href="#" target="_blank" rel="noopener" class="original-link hidden">Open recording ↗</a></div>
+        <button id="fullscreen" class="fullscreen" type="button" aria-label="View fullscreen" title="Fullscreen">⛶</button>
+        <div id="scrub-label" class="scrub-label" aria-live="off"></div>
+      </div>
+      <aside class="frame-info">
+        <div class="info-label">Frame</div><div id="frame-count" class="frame-count">— <span>/ —</span></div>
+        <div id="recording-status" class="recording-status">Waiting for archive</div>
+        <div class="play-controls">
+          <button id="play" type="button" class="play-button" aria-label="Play frames" disabled>▶</button>
+          <label for="play-speed">Speed<select id="play-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+          <button id="step-back" type="button" aria-label="Previous frame" disabled>‹</button><button id="step-forward" type="button" aria-label="Next frame" disabled>›</button>
         </div>
-        <div class="field range" id="custom-range">
-          <label>From<input id="start" type="datetime-local" required></label>
-          <label>To<input id="end" type="datetime-local" required></label>
-        </div>
-        <div class="field">
-          <label class="toggle-row" for="daylight"><span>Daylight only</span><input id="daylight" type="checkbox"></label>
-          <a id="solar-settings" href="/settings#location" hidden>Set location in Settings ↗</a>
-        </div>
-        <div class="field advanced">
-          <div><label for="duration">Duration</label><select id="duration"><option value="15">15 seconds</option><option value="20" selected>20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></div>
-          <div><label for="height">Resolution</label><select id="height"><option value="720">720p</option><option value="1080">1080p</option></select></div>
-        </div>
-        <label class="toggle-row" for="show-timestamp"><span>Show timestamp during playback</span><input id="show-timestamp" type="checkbox" checked></label>
-        <button class="primary" id="render-button" type="submit" disabled>Create timelapse</button>
-        <div class="error" id="form-error" role="alert"></div>
-      </form>
-      <section class="result" aria-label="Timelapse render">
-        <div class="stage">
-          <div id="placeholder" class="placeholder"><strong>Your timelapse preview</strong>Choose a camera and time range, then create your video.</div>
-          <video id="film" class="hidden" playsinline controls muted autoplay loop preload="metadata"></video>
-          <div id="timestamp" class="timestamp hidden"></div>
-        </div>
-        <div id="coverage" class="hint" aria-live="polite"></div>
-        <div id="progress-wrap" class="progress-wrap hidden" aria-live="polite">
-          <div class="progress-head"><strong id="job-state">Preparing video…</strong><span id="progress-value">0%</span></div>
-          <div class="track" role="progressbar" aria-label="Render progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="bar"></div></div>
-        </div>
-        <div id="result-meta" class="transport hidden"><span id="result-note"></span><div class="actions"><a id="jump" class="jump hidden" target="_blank" rel="noopener"></a><label class="playback" for="speed">Speed<select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button id="cancel-button" class="quiet hidden" type="button">Cancel render</button><a id="download" class="download hidden" download="wanyard-timelapse.mp4" href="#">Download MP4</a></div></div>
-      </section>
-    </div>
+        <div class="keyboard-hint">← → step <span>·</span> Space play <span>·</span> Scroll zoom</div>
+        <button id="export" title="Choose duration and resolution" class="export-button" type="button" disabled>Export MP4 <span>↓</span></button>
+      </aside>
+    </section>
+    <section class="timeline-panel" aria-label="Timeline">
+      <div class="timeline-heading"><div><div class="kicker">Timeline</div><div id="timeline-summary" class="timeline-summary">Frames appear here when the archive loads.</div></div><div class="zoom-indicator"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-value" title="Fit all frames">1×</button><button id="zoom-in" aria-label="Zoom in">+</button></div></div>
+      <div id="timeline-window" class="timeline-window" tabindex="0" role="slider" aria-valuemin="1" aria-label="Archive frames. Hover to preview, click or drag to select.">
+        <div id="filmstrip" class="filmstrip"></div><div id="cursor"></div>
+        <div id="timeline-empty" class="timeline-empty">No frames in this range.</div>
+      </div>
+      <div class="timeline-foot"><span id="timeline-start">—</span><span>Hover to preview · Click or drag to select · Scroll to zoom</span><span id="timeline-end">—</span></div>
+
+    </section>
   </main>
-  <script>
-    const form = document.getElementById('render-form');
-    const cameraSelect = document.getElementById('camera');
-    const preset = document.getElementById('preset');
-    const daylight = document.getElementById('daylight');
-    const solarSettings = document.getElementById('solar-settings');
-    const yesterday = preset.querySelector('[value="yesterday"]');
-    async function loadLocation() {
-      try {
-        const {location} = await readResponse(await fetch('/api/settings/location'));
-        solarSettings.textContent = location
-          ? 'Sunrise to sunset · ' + (location.name || 'Site location') + ' ↗'
-          : 'Set location in Settings ↗';
-      } catch {
-        solarSettings.textContent = 'Check location in Settings ↗';
-      }
-    }
-    function updateDaylight() {
-      solarSettings.hidden = !daylight.checked;
-      if (daylight.checked) loadLocation();
-      yesterday.textContent = daylight.checked ? 'Yesterday · daylight' : 'Yesterday · 07:00–17:00';
-      if (preset.value === 'yesterday') setPresetRange('yesterday');
-    }
-    daylight.addEventListener('change', updateDaylight);
-    window.addEventListener('pageshow', event => {
-      if (event.persisted && daylight.checked) loadLocation();
-    });
-    const startInput = document.getElementById('start');
-    const endInput = document.getElementById('end');
-    const formError = document.getElementById('form-error');
-    const renderButton = document.getElementById('render-button');
-    const placeholder = document.getElementById('placeholder');
-    const film = document.getElementById('film');
-    const speed = document.getElementById('speed');
-    const progressWrap = document.getElementById('progress-wrap');
-    const resultMeta = document.getElementById('result-meta');
-    const progressBar = document.getElementById('progress-bar');
-    const progressValue = document.getElementById('progress-value');
-    const progressTrack = document.querySelector('[role="progressbar"]');
-    const stateLabel = document.getElementById('job-state');
-    const resultNote = document.getElementById('result-note');
-    const cancelButton = document.getElementById('cancel-button');
-    const downloadLink = document.getElementById('download');
-    const timestamp = document.getElementById('timestamp');
-    const timestampToggle = document.getElementById('show-timestamp');
-    let currentJob = null;
-    let pollTimer = null;
-    let frameTimes = [];
-    let renderedCamera = '';
-    let preview = null;
-    let streaming = false;
-    const jump = document.getElementById('jump');
-    const coverage = document.getElementById('coverage');
-    const result = document.querySelector('.result');
-
-    function localInputValue(date) {
-      const pad = n => String(n).padStart(2, '0');
-      return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    }
-    function setPresetRange(value) {
-      const all = value === 'all';
-      document.getElementById('custom-range').classList.toggle('hidden', all);
-      startInput.disabled = endInput.disabled = all;
-      if (all || value === 'custom') return;
-      const now = new Date();
-      if (value === 'three-days') {
-        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        const start = new Date(end);
-        start.setDate(start.getDate() - 3);
-        startInput.value = localInputValue(start); endInput.value = localInputValue(end);
-      } else if (value === 'last-hour') {
-        const start = new Date(now.getTime() - 3600000);
-        startInput.value = localInputValue(start); endInput.value = localInputValue(now);
-      } else {
-        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        if (value === 'yesterday') day.setDate(day.getDate() - 1);
-        const start = new Date(day); start.setHours(value === "today" || daylight.checked ? 0 : 7, 0, 0, 0);
-        const end = new Date(day);
-        if (value === 'today') end.setTime(now.getTime());
-        else end.setHours(daylight.checked ? 24 : 17, 0, 0, 0);
-        startInput.value = localInputValue(start); endInput.value = localInputValue(end);
-      }
-    }
-    const query = new URLSearchParams(location.search);
-    if (['three-days', 'all'].includes(query.get('preset'))) preset.value = query.get('preset');
-    daylight.checked = query.get('daylight') === '1';
-    setPresetRange(preset.value);
-    updateDaylight();
-    preset.addEventListener('change', () => setPresetRange(preset.value));
-    [startInput, endInput].forEach(input => input.addEventListener('input', () => { preset.value = 'custom'; }));
-
-    async function readResponse(response) {
-      let data;
-      try { data = await response.json(); } catch { throw new Error(`Server returned an unreadable response (${response.status}).`); }
-      if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : `Request failed (${response.status}).`);
-      return data;
-    }
-    async function loadCameras() {
-      try {
-        const data = await readResponse(await fetch('/api/timelapse/cameras', { headers: { Accept: 'application/json' } }));
-        if (!Array.isArray(data) || !data.every(item => typeof item === 'string')) throw new Error('Camera list is not in the expected format.');
-        cameraSelect.replaceChildren();
-        const queryCamera = new URLSearchParams(location.search).get('camera');
-        for (const name of data) {
-          const option = document.createElement('option'); option.value = name; option.textContent = name;
-          if (name === queryCamera) option.selected = true;
-          cameraSelect.append(option);
-        }
-        if (!data.length) {
-          cameraSelect.add(new Option('No cameras available', ''));
-          formError.textContent = 'No cameras are available right now.';
-        } else {
-          if (!data.includes(queryCamera)) cameraSelect.selectedIndex = 0;
-          renderButton.disabled = false;
-        }
-        cameraSelect.disabled = data.length === 0;
-      } catch (error) {
-        cameraSelect.replaceChildren(new Option('Unable to load cameras', ''));
-        formError.textContent = error.message;
-      }
-    }
-    function updateViewerLink() {
-      document.querySelector('wanyard-nav [data-page="viewer"]').href = cameraSelect.value
-        ? '/?source=' + encodeURIComponent(cameraSelect.value) + '&live=1' : '/?source=all';
-    }
-    cameraSelect.addEventListener('change', updateViewerLink);
-    loadCameras().then(updateViewerLink);
-
-    function showProgress(state, progress = 0) {
-      progressWrap.classList.remove('hidden'); resultMeta.classList.remove('hidden');
-      stateLabel.textContent = state;
-      const value = Math.max(0, Math.min(100, Number(progress) || 0));
-      progressBar.style.width = `${value}%`; progressValue.textContent = `${Math.round(value)}%`;
-      progressTrack.setAttribute('aria-valuenow', String(Math.round(value)));
-    }
-    function formatTimestamp(seconds) {
-      const d = new Date(Number(seconds) * 1000);
-      if (!Number.isFinite(d.getTime())) return '';
-      return new Intl.DateTimeFormat(undefined, { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }).format(d);
-    }
-    function updateTimestamp() {
-      // Both the preview and final MP4 run at 30 fps. The preview duration grows.
-      const index = Math.min(frameTimes.length - 1, Math.floor(film.currentTime * 30 + 0.0001));
-      const epoch = frameTimes[index];
-      timestamp.classList.toggle('hidden', !epoch || !timestampToggle.checked);
-      jump.classList.toggle('hidden', !epoch || !film.paused || film.readyState < 2);
-      if (!epoch) return;
-      const label = formatTimestamp(epoch);
-      timestamp.textContent = label;
-      if (film.paused) {
-        jump.href = '/?' + new URLSearchParams({source: renderedCamera, ts: epoch.toFixed(3)});
-        jump.textContent = 'Open recording at ' + label + ' ↗';
-      }
-    }
-    for (const event of ['pause', 'play', 'loadeddata', 'timeupdate', 'seeked']) {
-      film.addEventListener(event, updateTimestamp);
-    }
-    function stopPreview() {
-      preview?.destroy();
-      preview = null;
-      streaming = false;
-    }
-    function startPreview(id) {
-      const src = '/api/timelapse/jobs/' + encodeURIComponent(id) + '/preview/preview.m3u8';
-      if (window.Hls?.isSupported()) {
-        preview = new Hls({startPosition:0, lowLatencyMode:false, liveSyncDurationCount:90});
-        preview.loadSource(src);
-        preview.attachMedia(film);
-      } else if (film.canPlayType('application/vnd.apple.mpegurl')) {
-        film.src = src;
-      } else return;
-      streaming = true;
-      film.loop = false;
-      film.playbackRate = Number(speed.value);
-      film.classList.remove('hidden');
-      placeholder.classList.add('hidden');
-    }
-    function showFilm(src) {
-      const resume = streaming && (film.readyState >= 2 || film.currentTime > 0);
-      const position = resume ? film.currentTime : 0;
-      const paused = resume && film.paused;
-      stopPreview();
-      film.autoplay = !paused;
-      film.loop = true;
-      film.src = src;
-      if (position) film.currentTime = position;
-      film.playbackRate = Number(speed.value);
-      if (paused) film.pause();
-      else film.play().catch(() => {});
-    }
-    timestampToggle.addEventListener('change', updateTimestamp);
-    speed.addEventListener('change', () => { film.playbackRate = Number(speed.value); });
-
-    function stopPolling() { if (pollTimer) clearTimeout(pollTimer); pollTimer = null; }
-    function terminal(state) {
-      stopPolling(); cancelButton.classList.add('hidden'); currentJob = null;
-      renderButton.disabled = false;
-      if (state !== 'done') {
-        stopPreview();
-        film.pause(); film.removeAttribute('src'); film.load();
-        frameTimes = []; updateTimestamp();
-        film.classList.add('hidden'); placeholder.classList.remove('hidden');
-      }
-      if (state === 'done') {
-        showProgress('Timelapse ready', 100);
-        showFilm(`/api/timelapse/jobs/${encodeURIComponent(lastJobId)}/film.mp4`);
-        film.classList.remove('hidden'); placeholder.classList.add('hidden');
-        downloadLink.href = film.src; downloadLink.classList.remove('hidden');
-        resultNote.textContent = frameTimes.length ? `${frameTimes.length} frames${lastMissing ? ` · ${lastMissing} skipped` : ''}` : (lastMissing ? `${lastMissing} frames skipped` : 'MP4 ready');
-        film.playbackRate = Number(speed.value);
-        updateTimestamp();
-      } else if (state === 'error') {
-        showProgress('Render failed', Number(progressValue.textContent.replace('%','')));
-        resultNote.textContent = lastError || 'The render could not be completed.';
-      } else {
-        showProgress('Render cancelled', Number(progressValue.textContent.replace('%','')));
-        resultNote.textContent = '';
-      }
-    }
-    let lastJobId = null, lastMissing = 0, lastError = '';
-    async function pollJob(id) {
-      try {
-        const data = await readResponse(await fetch(`/api/timelapse/jobs/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } }));
-        if (currentJob !== id) return;
-        if (typeof data.state !== 'string') throw new Error('Job status is missing its state.');
-        if (data.state === 'running') {
-          if (data.preview && data.times?.length) {
-            frameTimes = data.times;
-            if (!streaming) startPreview(id);
-            updateTimestamp();
-          }
-          showProgress(streaming ? 'Rendering · preview available' : 'Rendering timelapse…', data.progress);
-          pollTimer = setTimeout(() => pollJob(id), 1000);
-        } else if (data.state === 'done') {
-          frameTimes = Array.isArray(data.times) ? data.times.map(Number).filter(Number.isFinite) : [];
-          lastMissing = Number.isFinite(Number(data.missing)) ? Number(data.missing) : 0;
-          terminal('done');
-        } else if (data.state === 'error') {
-          lastError = typeof data.error === 'string' ? data.error : 'The render could not be completed.';
-          terminal('error');
-        } else if (data.state === 'cancelled') terminal('cancelled');
-        else throw new Error(`Unknown job state: ${data.state}`);
-      } catch (error) {
-        if (currentJob !== id) return;
-        stopPolling(); currentJob = null; renderButton.disabled = false; cancelButton.classList.add('hidden');
-        showProgress('Unable to check render', Number(progressValue.textContent.replace('%','')));
-        resultNote.textContent = error.message;
-      }
-    }
-    form.addEventListener('submit', async event => {
-      event.preventDefault(); formError.textContent = '';
-      const all = preset.value === 'all';
-      if (!cameraSelect.value || (!all && (!startInput.value || !endInput.value))) { formError.textContent = 'Choose a camera and both times.'; return; }
-      const startDate = new Date(startInput.value), endDate = new Date(endInput.value);
-      if (!all && !(endDate > startDate)) { formError.textContent = 'The end time must be after the start time.'; return; }
-      stopPreview();
-      film.autoplay = true;
-      coverage.textContent = '';
-      result.classList.add('active');
-      renderedCamera = cameraSelect.value;
-      stopPolling(); currentJob = null; frameTimes = []; lastMissing = 0; lastError = '';
-      updateTimestamp(); film.pause(); film.removeAttribute('src'); film.load(); film.classList.add('hidden'); placeholder.classList.remove('hidden');
-      downloadLink.classList.add('hidden'); cancelButton.classList.remove('hidden');
-      resultNote.textContent = ''; renderButton.disabled = true; cancelButton.disabled = false;
-      showProgress('Starting render…', 0);
-      try {
-        const payload = {
-          camera: cameraSelect.value,
-          ...(all ? {preset: 'all'} : {
-            start: Math.floor(startDate.getTime() / 1000),
-            end: Math.floor(endDate.getTime() / 1000)
-          }),
-          duration: Number(document.getElementById('duration').value),
-          height: Number(document.getElementById('height').value)
-        };
-        payload.daylight = daylight.checked;
-        const data = await readResponse(await fetch('/api/timelapse/jobs', { method:'POST', headers:{ 'Content-Type':'application/json', Accept:'application/json' }, body:JSON.stringify(payload) }));
-        if (typeof data.id !== 'string' && typeof data.id !== 'number') throw new Error('Server did not return a job ID.');
-        coverage.textContent = renderedCamera + (payload.daylight ? ' · Daylight only' : '') + ' · From ' + formatTimestamp(data.start) + ' up to ' + formatTimestamp(data.end);
-        lastJobId = String(data.id); currentJob = lastJobId; pollJob(currentJob);
-      } catch (error) {
-        renderButton.disabled = false; cancelButton.classList.add('hidden');
-        showProgress('Could not start render', 0); resultNote.textContent = error.message;
-      }
-    });
-    cancelButton.addEventListener('click', async () => {
-      if (!currentJob) return;
-      const id = currentJob; cancelButton.disabled = true; stateLabel.textContent = 'Cancelling…'; stopPolling();
-      try {
-        await readResponse(await fetch(`/api/timelapse/jobs/${encodeURIComponent(id)}`, { method:'DELETE', headers:{ Accept:'application/json' } }));
-        if (currentJob === id) terminal('cancelled');
-      } catch (error) {
-        if (currentJob === id) { resultNote.textContent = error.message; cancelButton.disabled = false; pollTimer = setTimeout(() => pollJob(id), 1000); }
-      }
-    });
-  </script>
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <header><h2 id="export-title">Export MP4</h2><button id="dismiss" aria-label="Close">×</button></header>
+    <p id="export-range"></p>
+    <div class="options">
+      <label>Duration<select id="duration">
+        <option value="0">As shown</option><option value="15">15 seconds</option><option value="20">20 seconds</option>
+        <option value="30">30 seconds</option><option value="60">60 seconds</option>
+      </select></label>
+      <label>Resolution<select id="height"><option value="0">Original</option><option value="720">720p</option><option value="1080">1080p</option></select></label>
+    </div>
+    <p id="export-help"></p>
+    <div id="job-state" role="status"></div>
+    <progress id="progress" max="100" hidden></progress>
+    <video id="result" playsinline muted controls hidden></video>
+    <div class="result-info"><time id="result-time"></time><a id="result-jump" target="_blank" rel="noopener" hidden>Open recording ↗</a></div>
+    <div id="export-error" class="export-error" role="alert"></div>
+    <footer><button id="cancel-export" hidden>Cancel</button><button id="create" class="primary">Create MP4</button><a id="download" class="primary" hidden>Download MP4 ↓</a></footer>
+  </dialog>
+  <script src="/hls.min.js" defer></script>
+  <script src="/timelapse.js?v=unified-1" defer></script>
 </body>
 </html>

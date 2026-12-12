@@ -57,6 +57,7 @@ class Timelapses:
         self.db = db
         self.cameras = cameras
         self.jobs: dict[str, Job] = {}
+        self.archive = None
 
     def routes(self):
         base = "/api/timelapse"
@@ -142,11 +143,18 @@ class Timelapses:
             rows = await asyncio.to_thread(self.db.list_segments, camera, start, min(end, time.time()))
         closed = [r for r in rows if r["source_id"] == camera and r["end_ts"]
                   and r["media_epoch"] and (r["duration_sec"] or 0) > 0]
-        if not closed:
-            return error("No completed recordings overlap this range.")
+        stills = []
+        store = None
+        if self.archive and data.get("include_stills") is True:
+            store, stills = await asyncio.to_thread(
+                self.archive.stills, camera, 0 if entire_archive else start,
+                time.time() if entire_archive else min(end, time.time()))
+        if not closed and not stills:
+            return error("No recordings or saved frames overlap this range.")
         closed.sort(key=lambda r: r["media_epoch"])
-        first = closed[0]["media_epoch"]
-        last = min(time.time(), max(r["media_epoch"] + r["duration_sec"] for r in closed))
+        first = min([r["media_epoch"] for r in closed] + stills[:1])
+        last = min(time.time(), max([r["media_epoch"] + r["duration_sec"] for r in closed]
+                                    + [t + .001 for t in stills[-1:]]))
         start, end = (first, last) if entire_archive else (max(start, first), min(end, last))
         if start >= end:
             return error("No completed recordings overlap this range.")
@@ -156,7 +164,37 @@ class Timelapses:
             if not windows:
                 return error("This range is entirely at night. Include daylight or turn off Daylight only.")
             start, end = windows[0][0], windows[-1][1]
-        key = camera, start, end, duration, height, tuple(windows or ())
+        if stills:
+            # Sample only covered time, avoiding overnight holds in older history.
+            coverage = [(r["media_epoch"], r["media_epoch"] + r["duration_sec"]) for r in closed]
+            lo = prev = stills[0]
+            for ts in stills[1:]:
+                if ts - prev > 3603:
+                    coverage.append((lo, prev + .001))
+                    lo = ts
+                prev = ts
+            coverage.append((lo, prev + .001))
+            merged = []
+            for a, b in sorted(coverage):
+                if merged and a <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
+                else:
+                    merged.append((a, b))
+            spans = windows or [(start, end)]
+            windows = []
+            j = 0
+            for a, b in merged:
+                while j < len(spans) and spans[j][1] <= a:
+                    j += 1
+                k = j
+                while k < len(spans) and spans[k][0] < b:
+                    lo, hi = spans[k]
+                    windows.append((max(a, lo), min(b, hi)))
+                    k += 1
+            if not windows:
+                return error("No footage in the selected daylight hours.")
+            start, end = windows[0][0], windows[-1][1]
+        key = camera, start, end, duration, height, tuple(windows or ()), len(stills)
         for ident, job in self.jobs.items():
             if job.key == key and job.status["state"] == "done":
                 return JSONResponse({"id": ident, "start": start, "end": end})
@@ -166,15 +204,16 @@ class Timelapses:
             self.expire(next(iter(self.jobs)))
         ident = uuid.uuid4().hex
         job = self.jobs[ident] = Job(key)
-        job.task = asyncio.create_task(self.run(ident, job, closed, windows))
+        job.task = asyncio.create_task(self.run(ident, job, closed, windows, stills, store))
         return JSONResponse({"id": ident, "start": start, "end": end}, status_code=202)
 
-    async def run(self, ident, job, closed, windows):
-        _, start, end, duration, height, _ = job.key
+    async def run(self, ident, job, closed, windows, stills, store):
+        _, start, end, duration, height, _, _ = job.key
         try:
             times = await asyncio.to_thread(
                 render, Path(self.video_dir), closed, start, end, duration, height,
-                job.film, job.progress, job.cancel, on_frame=job.times.append, windows=windows)
+                job.film, job.progress, job.cancel, on_frame=job.times.append, windows=windows,
+                stills=stills, store=store)
             job.status.update(state="done", progress=100, times=times,
                               missing=max(0, job.key[3] * 30 - len(times)))
         except ValueError as exc:
