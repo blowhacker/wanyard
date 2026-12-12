@@ -117,22 +117,17 @@ class Store:
                               "max(stamp)/1000. FROM frames").fetchone()
 
     def save(self, target, stamp, image):
-        paths = [self.path(stamp, k) for k in SUFFIX]
-        paths[0].parent.mkdir(parents=True, exist_ok=True)
+        path = self.path(stamp)
+        path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             if db.execute("SELECT 1 FROM frames WHERE stamp=? OR target=?", (stamp, target)).fetchone():
                 return
             try:
-                image.save(paths[0], "AVIF", quality=45, speed=6, max_threads=2)
-                for path, width in zip(paths[1:], (640, 128)):
-                    image.thumbnail((width, width))
-                    image.save(path, "JPEG", quality=78)
-                db.execute("INSERT INTO frames VALUES(?,?,?)",
-                           (stamp, target, sum(p.stat().st_size for p in paths)))
+                image.save(path, "AVIF", quality=45, speed=6, max_threads=2)
+                db.execute("INSERT INTO frames VALUES(?,?,?)", (stamp, target, path.stat().st_size))
                 db.commit()
             except Exception:
-                for p in paths:
-                    p.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
                 raise
 
     def prune(self, oldest, limit):
@@ -309,12 +304,13 @@ class Archive:
                 stamp = round(float(request.path_params["epoch"]) * 1000)
                 if kind not in SUFFIX or not 0 < stamp < 253402300800000:
                     raise ValueError
-                path = store.path(stamp, kind)
+                # Older open tabs may still request /thumb or /preview.
+                path = store.path(stamp)
                 if not await asyncio.to_thread(path.is_file):
                     raise ValueError
             except (ValueError, OverflowError):
                 return JSONResponse({"error": "Frame unavailable."}, 404)
-            return FileResponse(path, media_type="image/avif" if kind == "full" else "image/jpeg",
+            return FileResponse(path, media_type="image/avif",
                                 headers={"Cache-Control": "private, max-age=3600"})
         query = request.query_params
         try:

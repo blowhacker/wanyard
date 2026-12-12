@@ -63,7 +63,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(timed_frames([1, 301, 601], 2400), [1, 301, 601])
         self.assertEqual(timed_frames([1], 2400), [1])
 
-    def test_retention_resume_and_preview(self):
+    def test_retention_resume_and_single_avif(self):
         for t in (150, 450):
             self.store.save(t, t*1000, Image.new('RGB', (960, 540)))
         count, size, first, last = self.store.stats()
@@ -72,8 +72,10 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         with Image.open(self.store.path(150000)) as image:
             self.assertEqual(image.format, 'AVIF')
             self.assertEqual(image.width, 960)
-        with Image.open(self.store.path(150000, 'thumb')) as image:
-            self.assertEqual(image.width, 128)
+        self.assertEqual(list(self.root.rglob("*.jpg")), [])
+        self.assertEqual(size, sum(p.stat().st_size for p in self.root.rglob("*.avif")))
+        # Legacy derivatives should still expire with their parent.
+        self.store.path(150000, 'thumb').write_bytes(b"old thumbnail")
         self.store.prune(0, size-1)
         self.assertFalse(self.store.path(150000, 'thumb').exists())
         self.assertEqual(self.store.stats()[0], 1)

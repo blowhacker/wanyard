@@ -41,7 +41,7 @@
     weekday:'short', year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false
   }).format(new Date(epoch * 1000));
   const tickLabel = new Intl.DateTimeFormat(undefined, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
-  const api = (camera, epoch, kind) => `/api/archive/${encodeURIComponent(camera)}/${encodeURIComponent(epoch)}/${kind}`;
+  const api = (camera, epoch) => `/api/archive/${encodeURIComponent(camera)}/${encodeURIComponent(epoch)}/full`;
 
   async function responseJson(response) {
     let data;
@@ -56,77 +56,73 @@
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
   const stamp = i => tickLabel.format(new Date(frames[i] * 1000));
   const cursor = $('cursor');
-  let fullTimer, generation = 0;
-  const caches = {preview: new Map(), full: new Map()};
-  const HOVER_DELAY_MS = 5;
+  const cache = new Map();
+  let generation = 0;
+  let pendingHover = null;
 
-  // Share pending decodes across hover, selection and playback. Limit the
-  // full-size working set independently from lightweight scrub previews.
-  function preload(i, kind) {
-    const url = api(currentCamera.id, frames[i], kind);
-    const cache = caches[kind];
-    let ready = cache.get(url);
-    if (ready) cache.delete(url);
+  function preload(url, priority) {
+    let entry = cache.get(url);
+    if (entry) cache.delete(url);
     else {
       const image = new Image();
+      image.fetchPriority = priority;
       image.src = url;
-      ready = image.decode().then(() => image, () => {
-        if (cache.get(url) === ready) cache.delete(url);
+      entry = {image, ready: image.decode().then(() => image, () => {
+        if (cache.get(url) === entry) cache.delete(url);
         return null;
-      });
+      })};
     }
-    cache.set(url, ready);
-    if (cache.size > (kind === 'full' ? 9 : 20)) cache.delete(cache.keys().next().value);
-    return ready;
+    cache.set(url, entry);
+    if (cache.size > 9) cache.delete(cache.keys().next().value);
+    return entry;
   }
 
-  function display(i, transient = false) {
+  function cancelHover() {
+    if (!pendingHover) return;
+    const {url, entry} = pendingHover;
+    pendingHover = null;
+    if (entry.image.complete) return;
+    if (cache.get(url) === entry) cache.delete(url);
+    entry.image.removeAttribute('src');
+  }
+
+  async function display(i, transient = false) {
     if (!frames.length) return;
     previewIndex = i;
-    clearTimeout(fullTimer);
     const token = ++generation;
     const epoch = frames[i];
-    let sharp = false;
-    const show = image => {
-      if (token !== generation || !image) return;
-      if (preview.src !== image.src) preview.src = image.src;
-      stageEmpty.classList.add('hidden');
-      const covered = recordings.some(([lo, hi]) => lo <= epoch && epoch < hi);
-      originalLink.classList.toggle('hidden', !covered);
-      originalLink.href = '/?source=' + encodeURIComponent(currentCamera.id) + '&ts=' + epoch;
-      recordingStatus.textContent = covered ? 'Recording available' : 'Archived still only';
-      frameTime.textContent = formatDate(epoch);
-      frameTime.dateTime = new Date(epoch * 1000).toISOString();
-      countLabel.innerHTML = (i+1).toLocaleString() + ' <span>/ ' + frames.length.toLocaleString() + '</span>';
-      timeline.setAttribute('aria-valuenow', i+1);
-      timeline.setAttribute('aria-valuetext', frameTime.textContent);
-    };
-    const full = async () => {
-      if (token !== generation) return;
-      const image = await preload(i, 'full');
-      if (token !== generation) return;
-      if (!image) {
-        if (playing) stop();
-        setNotice('Full-resolution frame unavailable. Refresh the range to check retention.', true);
-        return;
-      }
-      sharp = true;
-      show(image);
-      if (playing) advance();
-    };
-    if (transient) {
-      // Start the timer immediately, even when the JPEG is still in flight.
-      preload(i, 'preview').then(image => { if (!sharp) show(image); });
-      fullTimer = setTimeout(full, HOVER_DELAY_MS);
-    } else {
-      full();
-      if (playing) {
-        for (let j = 1; j <= 5 && i+j < frames.length; j++) preload(i+j, 'full');
-      }
-    }
+    const url = api(currentCamera.id, epoch);
+    if (pendingHover?.url !== url) cancelHover();
+    const entry = preload(url, 'high');
+    pendingHover = transient ? {url, entry} : null;
     cursor.style.left = (100 * (i-left+.5) / span) + '%';
     cursor.hidden = i < left || i >= left+span;
     scrubLabel.textContent = transient ? stamp(i) : '';
+    if (playing) {
+      for (let j = 1; j <= 5 && i+j < frames.length; j++) {
+        preload(api(currentCamera.id, frames[i+j]), 'low');
+      }
+    }
+    const image = await entry.ready;
+    if (token !== generation) return;
+    pendingHover = null;
+    if (!image) {
+      if (playing) stop();
+      setNotice('Frame unavailable. Refresh the range to check retention.', true);
+      return;
+    }
+    if (preview.src !== image.src) preview.src = image.src;
+    stageEmpty.classList.add('hidden');
+    const covered = recordings.some(([lo, hi]) => lo <= epoch && epoch < hi);
+    originalLink.classList.toggle('hidden', !covered);
+    originalLink.href = '/?source=' + encodeURIComponent(currentCamera.id) + '&ts=' + epoch;
+    recordingStatus.textContent = covered ? 'Recording available' : 'Archived still only';
+    frameTime.textContent = formatDate(epoch);
+    frameTime.dateTime = new Date(epoch * 1000).toISOString();
+    countLabel.innerHTML = (i+1).toLocaleString() + ' <span>/ ' + frames.length.toLocaleString() + '</span>';
+    timeline.setAttribute('aria-valuenow', i+1);
+    timeline.setAttribute('aria-valuetext', frameTime.textContent);
+    if (playing) advance();
   }
 
   // The strip always fits the viewport. Only its representative thumbnails
@@ -143,7 +139,9 @@
       const image = new Image();
       image.alt = '';
       image.draggable = false;
-      image.src = api(currentCamera.id, frames[index], 'thumb');
+      image.fetchPriority = 'low';
+      image.decoding = 'async';
+      image.src = api(currentCamera.id, frames[index]);
       tile.dataset.time = stamp(index);
       tile.append(image);
       filmstrip.append(tile);
@@ -232,6 +230,7 @@
       setNotice('');
     } else {
       generation++;
+      cancelHover();
       selectedIndex = previewIndex = -1;
       preview.removeAttribute('src');
       stageEmpty.classList.remove('hidden');
