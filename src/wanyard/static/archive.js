@@ -57,17 +57,27 @@
   const stamp = i => tickLabel.format(new Date(frames[i] * 1000));
   const cursor = $('cursor');
   let fullTimer, generation = 0;
-  const cache = new Map();
+  const caches = {preview: new Map(), full: new Map()};
+  const HOVER_DELAY_MS = 5;
 
-  function preload(i) {
-    const url = api(currentCamera.id, frames[i], 'preview');
-    if (!cache.has(url)) {
+  // Share pending decodes across hover, selection and playback. Limit the
+  // full-size working set independently from lightweight scrub previews.
+  function preload(i, kind) {
+    const url = api(currentCamera.id, frames[i], kind);
+    const cache = caches[kind];
+    let ready = cache.get(url);
+    if (ready) cache.delete(url);
+    else {
       const image = new Image();
       image.src = url;
-      cache.set(url, image);
-      if (cache.size > 30) cache.delete(cache.keys().next().value);
+      ready = image.decode().then(() => image, () => {
+        if (cache.get(url) === ready) cache.delete(url);
+        return null;
+      });
     }
-    return cache.get(url);
+    cache.set(url, ready);
+    if (cache.size > (kind === 'full' ? 9 : 20)) cache.delete(cache.keys().next().value);
+    return ready;
   }
 
   function display(i, transient = false) {
@@ -76,10 +86,10 @@
     clearTimeout(fullTimer);
     const token = ++generation;
     const epoch = frames[i];
-    const image = preload(i);
-    const show = () => {
-      if (token !== generation) return;
-      preview.src = image.src;
+    let sharp = false;
+    const show = image => {
+      if (token !== generation || !image) return;
+      if (preview.src !== image.src) preview.src = image.src;
       stageEmpty.classList.add('hidden');
       const covered = recordings.some(([lo, hi]) => lo <= epoch && epoch < hi);
       originalLink.classList.toggle('hidden', !covered);
@@ -90,32 +100,33 @@
       countLabel.innerHTML = (i+1).toLocaleString() + ' <span>/ ' + frames.length.toLocaleString() + '</span>';
       timeline.setAttribute('aria-valuenow', i+1);
       timeline.setAttribute('aria-valuetext', frameTime.textContent);
-      if (!transient && !playing) fullTimer = setTimeout(async () => {
-        const full = new Image();
-        full.src = api(currentCamera.id, epoch, 'full');
-        try {
-          await full.decode();
-          if (token === generation) preview.src = full.src;
-        } catch { /* Keep the preview if AVIF decoding is unavailable. */ }
-      }, 160);
     };
-    if (image.complete && image.naturalWidth) show();
-    else {
-      image.onload = show;
-      image.onerror = () => {
-        cache.delete(image.src);
-        if (token === generation) setNotice('Frame unavailable. Refresh the range to check retention.', true);
-      };
+    const full = async () => {
+      if (token !== generation) return;
+      const image = await preload(i, 'full');
+      if (token !== generation) return;
+      if (!image) {
+        if (playing) stop();
+        setNotice('Full-resolution frame unavailable. Refresh the range to check retention.', true);
+        return;
+      }
+      sharp = true;
+      show(image);
+      if (playing) advance();
+    };
+    if (transient) {
+      // Start the timer immediately, even when the JPEG is still in flight.
+      preload(i, 'preview').then(image => { if (!sharp) show(image); });
+      fullTimer = setTimeout(full, HOVER_DELAY_MS);
+    } else {
+      full();
+      if (playing) {
+        for (let j = 1; j <= 5 && i+j < frames.length; j++) preload(i+j, 'full');
+      }
     }
     cursor.style.left = (100 * (i-left+.5) / span) + '%';
     cursor.hidden = i < left || i >= left+span;
     scrubLabel.textContent = transient ? stamp(i) : '';
-    if (!transient) {
-      for (let j = 1; j <= (playing ? 6 : 2); j++) {
-        if (i+j < frames.length) preload(i+j);
-        if (!playing && i >= j) preload(i-j);
-      }
-    }
   }
 
   // The strip always fits the viewport. Only its representative thumbnails
@@ -174,7 +185,8 @@
   // Use the shortest visible cadence as one tick. Skip nights and long outages.
   let tick = 1;
   const minutes = i => Math.max(1, Math.round((frames[i+1]-frames[i])/60));
-  function advance(retry = false) {
+  function advance() {
+    clearTimeout(playTimer);
     const gap = minutes(selectedIndex);
     const ticks = $('pace').value === 'time' && gap <= 60 ? gap / tick : 1;
     playTimer = setTimeout(() => {
@@ -184,11 +196,8 @@
         display(selectedIndex);
         return;
       }
-      const next = preload(selectedIndex+1);
-      if (!next.complete) { advance(true); return; }
       select(selectedIndex+1);
-      advance();
-    }, retry ? 16 : 100 * ticks / Number($('play-speed').value));
+    }, 100 * ticks / Number($('play-speed').value));
   }
   function toggle() {
     if (!frames.length) return;
@@ -197,7 +206,6 @@
     select(selectedIndex === frames.length-1 ? 0 : selectedIndex);
     $('play').textContent = 'Ⅱ';
     $('play').setAttribute('aria-label','Pause frames');
-    advance();
   }
 
   function render() {
@@ -331,7 +339,7 @@
   }, {passive:false});
   $('play').onclick = toggle;
   for (const input of [$('pace'), $('play-speed')]) input.onchange = () => {
-    if (playing) { clearTimeout(playTimer); advance(); }
+    if (playing) { clearTimeout(playTimer); display(selectedIndex); }
   };
   $('step-back').onclick = () => { stop(); select(selectedIndex-1); };
   $('step-forward').onclick = () => { stop(); select(selectedIndex+1); };
