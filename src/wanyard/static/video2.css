@@ -1061,6 +1061,22 @@ body {
   font-size: 13px;
 }
 
+/* Keep Safari multi-taps on controls, without disabling page pinch zoom
+   or the timeline canvas's own drag and pinch handling. */
+.v2-timeline-area,
+.v2-timeline-area * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.v2-timeline-area,
+.v2-timeline-area button {
+  touch-action: manipulation;
+}
+.v2-timeline-area button > * { pointer-events: none; }
+.transport .t-btn:active { background: var(--amber-soft) !important; color: var(--amber); }
+.transport .t-btn.primary:active { background: #f3b46a !important; }
+
 /* Control bar */
 .v2-timeline-area {
   grid-column: 1 / -1;
@@ -1399,7 +1415,7 @@ body {
   .v2-viewer {
     position: relative;
     grid-template-columns: 1fr;
-    grid-template-rows: 48px minmax(0, 1fr) 154px;
+    grid-template-rows: 48px minmax(0, 1fr) 168px;
     height: 100svh;
     height: 100dvh;
     padding-bottom: env(safe-area-inset-bottom);
@@ -1588,11 +1604,11 @@ body {
     grid-area: transport;
   }
   .t-btn {
-    width: 30px !important;
-    height: 30px !important;
+    width: 44px !important;
+    height: 44px !important;
   }
   .t-btn.primary {
-    width: 36px !important;
+    width: 48px !important;
   }
   .time-readout {
     grid-area: time;
@@ -1666,12 +1682,6 @@ body {
 }
 
 @media (max-width: 380px) {
-  .t-btn {
-    width: 28px !important;
-  }
-  .t-btn.primary {
-    width: 34px !important;
-  }
   .speed-pill {
     min-width: 32px !important;
     padding: 6px 5px !important;

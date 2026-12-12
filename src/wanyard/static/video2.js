@@ -2047,10 +2047,6 @@ function updateLivePlaybackRate(ts = liveTailCurrentTs()) {
   setLivePlaybackRate(rate);
 }
 
-async function seekLiveTail(srcId, ts) {
-  return startLiveTail(srcId, { seekTs: ts });
-}
-
 function mergeEvents(events) {
   if (!events.length) return;
   const byId = new Map(st.events.map(e => [e.id, e]));
@@ -2490,13 +2486,13 @@ function isRecordedResolution(resolved) {
   );
 }
 
-async function seekLiveTimestamp(sourceId, lookupTs, desiredTs) {
+async function seekLiveTimestamp(sourceId, lookupTs, desiredTs, seq) {
   const chosen = chooseLiveSource(sourceId);
   if (!chosen) return false;
   const win = await fetchLiveWindow(chosen);
-  if (!liveWindowContains(win, lookupTs)) return false;
+  if (seq !== absoluteSeekSeq || !liveWindowContains(win, lookupTs)) return false;
   const liveTs = liveWindowContains(win, desiredTs) ? desiredTs : lookupTs;
-  return seekLiveTail(chosen, liveTs);
+  return startLiveTail(chosen, { seekTs: liveTs, seekSeq: seq });
 }
 
 async function seekToTimestamp(sourceId, ts, options = {}) {
@@ -2579,7 +2575,7 @@ async function seekToTimestamp(sourceId, ts, options = {}) {
     // liveFallback:false = recorded-only (playhead drag preview must never
     // start the live tail mid-drag).
     const liveOk = options.liveFallback !== false
-      && await seekLiveTimestamp(srcId, lookupTs, desiredTs);
+      && await seekLiveTimestamp(srcId, lookupTs, desiredTs, seq);
     if (seq !== absoluteSeekSeq) return false;
     if (liveOk) {
       if (options.scroll) scrollTimelineToTs(scrollTs);
@@ -3952,6 +3948,7 @@ async function startLiveTail(srcId = null, options = {}) {
 
   if (liveTail.active && liveTail.srcId === chosen && seekTs != null && !restartNativeForTimestamp) {
     const win = await fetchLiveWindow(chosen);
+    if (options.seekSeq != null && options.seekSeq !== absoluteSeekSeq) return false;
     if (!liveWindowContains(win, seekTs) || !seekLiveVideoToTs(seekTs, win)) {
       setStatus("BUFFERING");
       return false;
@@ -3969,6 +3966,7 @@ async function startLiveTail(srcId = null, options = {}) {
   let liveWindow = null;
   if (seekTs != null) {
     liveWindow = await fetchLiveWindow(chosen);
+    if (options.seekSeq != null && options.seekSeq !== absoluteSeekSeq) return false;
     if (!liveWindowContains(liveWindow, seekTs)) {
       setStatus("BUFFERING");
       return false;
@@ -4301,15 +4299,20 @@ function togglePlayback() {
 el.play.addEventListener("click", togglePlayback);
 el.prev.addEventListener("click", navPrev);
 el.next.addEventListener("click", navNext);
+// A live-to-replay transition can leave both clocks empty for several taps.
+// Within a burst, count back from the requested position, not the old frame.
+let lastRewind = null;
 el.rewind.addEventListener("click", () => {
-  const wasLive = liveTail.active;
-  const ts  = wasLive ? liveTailCurrentTs() : player.reliableTs;
-  const src = wasLive ? liveTail.srcId : (player.currentSeg?.source_id ?? null);
-  if (wasLive) stopLiveTail(false);
-  if (ts != null) {
-    const target = ts - 10;
-    seekToTimestamp(src, target, { scroll: false, direction: "backward" });
-  }
+  const now = performance.now();
+  const repeat = lastRewind && now - lastRewind.at < 900 &&
+    lastRewind.seq === absoluteSeekSeq && lastRewind.camera === st.source;
+  const ts = repeat ? lastRewind.target : liveTail.active ? liveTailCurrentTs() : player.reliableTs;
+  const src = repeat ? lastRewind.src : liveTail.active ? liveTail.srcId : player.currentSeg?.source_id;
+  if (!Number.isFinite(ts)) return;
+  const target = ts - 10;
+  if (liveTail.active) stopLiveTail(false);
+  seekToTimestamp(src, target, { scroll: false, direction: "backward" });
+  lastRewind = { target, src, at: now, camera: st.source, seq: absoluteSeekSeq };
 });
 el.loop.addEventListener("click",   () => {
   st.loop = !st.loop;
@@ -4324,6 +4327,8 @@ el.boxes.addEventListener("click",  () => {
 el.boxes.classList.toggle("active", st.showBoxes);
 el.loop.classList.toggle("on", st.loop);
 el.liveBtn.addEventListener("click", () => {
+  lastRewind = null;
+  absoluteSeekSeq++;
   // Always jump to the true live edge — not a toggle. force:true restarts the
   // tail even if already live, dropping any pinned ts (so the URL goes back to
   // ?source&live=1 with no ts — proper live, not a fixed point in the DVR).
