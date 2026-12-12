@@ -1,25 +1,17 @@
 #!/usr/bin/env bash
 #
-# Deploy wanyard to the GPU host (banana): push -> pull -> build -> recreate,
-# then VERIFY the GPU actually reached the containers.
-#
-# Why this exists: the GPU device reservation for spatial reconstruction, the
-# yolo detector, and the stamper's NVENC lives only in docker-compose.gpu.yml.
-# Two ways a
-# hand-run deploy silently drops it and pins ~540% CPU on yolo (CPU inference):
-#   1. `docker compose restart` reuses the existing container config and never
-#      re-applies the device reservation.
-#   2. A deploy that forgets the gpu overlay (stale/edited .env COMPOSE_FILE)
-#      recreates app/yolo/stamper without GPUs.
-# This script removes both foot-guns: it always builds COMPOSE_FILE with the gpu
-# overlay itself (independent of .env), force-recreates the containers instead of
-# merely restarting/reusing them, and fails the deploy if torch/CUDA or the
-# device reservation is missing afterward.
-#
-# Usage:   scripts/deploy.sh
+# Default to a viewer-only release. The first split requires --handover.
+# --full also recreates camera ingest and interrupts recording.
+# Usage: scripts/deploy.sh [--web|--handover|--full]
 # Env:     WANYARD_DEPLOY_HOST (default: banana)
 #          WANYARD_DEPLOY_DIR  (default: ~/work/wanyard)
 set -euo pipefail
+
+MODE="${1:---web}"
+case "$MODE" in
+  --web|--full|--handover) ;;
+  *) echo "Expected --web, --handover or --full" >&2; exit 2 ;;
+esac
 
 HOST="${WANYARD_DEPLOY_HOST:-banana}"
 REMOTE_DIR="${WANYARD_DEPLOY_DIR:-~/work/wanyard}"
@@ -36,10 +28,11 @@ git push origin "$BRANCH"
 echo ">> deploying $BRANCH on $HOST:$REMOTE_DIR"
 # Pass locals as an env prefix to the remote shell; the script body is a quoted
 # heredoc (no local interpolation) so it runs verbatim on the host.
-ssh "$HOST" "BRANCH=$(printf %q "$BRANCH") REMOTE_DIR=$(printf %q "$REMOTE_DIR") bash -s" <<'REMOTE'
+ssh "$HOST" "MODE=$MODE BRANCH=$(printf %q "$BRANCH") REMOTE_DIR=$(printf %q "$REMOTE_DIR") bash -s" <<'REMOTE'
 set -euo pipefail
 cd "${REMOTE_DIR/#\~/$HOME}"
 
+previous="$(git rev-parse HEAD)"
 echo ">> pulling $BRANCH"
 git fetch --prune origin
 git checkout "$BRANCH"
@@ -58,12 +51,36 @@ files="$files:docker-compose.gpu.yml"
 export COMPOSE_FILE="$files"
 echo ">> COMPOSE_FILE=$COMPOSE_FILE"
 
-# Compose normally reuses a container when its config is unchanged. That leaves
-# stale NVIDIA device/runtime state in place after a host driver reload or reboot,
-# so an apparently successful deploy can still have NVML/CUDA unavailable.
-# Force recreation to re-run the NVIDIA container-runtime setup every deploy.
-echo ">> building + recreating"
-docker compose up -d --build --force-recreate
+# Never start a second recorder alongside the legacy embedded worker.
+recorder="$(docker compose ps -q recorder)"
+if [ "$MODE" = --handover ]; then
+  if [ -n "$recorder" ]; then
+    echo "Recorder already running; use --web" >&2
+    exit 1
+  fi
+  legacy="$(docker compose ps -q app)"
+  test -n "$legacy"
+  docker image tag "$(docker inspect -f '{{.Image}}' "$legacy")" wanyard:before-recorder-split
+  echo "Rollback revision: $previous, image: wanyard:before-recorder-split"
+  docker compose build app </dev/null
+  docker compose run --rm --no-deps -T --entrypoint python recorder -c 'from wanyard.recorder import run' </dev/null
+  docker compose stop -t 90 app </dev/null
+  docker compose up -d --no-deps --no-build --pull never recorder app </dev/null
+else
+  if [ -z "$recorder" ]; then
+    echo "Standalone recorder missing. Check service state before handover." >&2
+    exit 1
+  fi
+  if [ "$MODE" = --web ]; then
+    docker compose exec -T recorder python -c 'from wanyard.recorder import check; exit(check())' </dev/null
+    before="$(docker inspect -f '{{.State.StartedAt}}' "$recorder")"
+    docker compose up -d --build --no-deps --force-recreate app </dev/null
+    test "$recorder" = "$(docker compose ps -q recorder)"
+    test "$before" = "$(docker inspect -f '{{.State.StartedAt}}' "$recorder")"
+  else
+    docker compose up -d --build --force-recreate </dev/null
+  fi
+fi
 
 echo ">> verifying GPU passthrough"
 fail=0
@@ -104,6 +121,13 @@ if [ "$fail" -ne 0 ]; then
   echo "DEPLOY FAILED: GPU not fully wired; inspect the failed checks above and re-run." >&2
   exit 1
 fi
+for attempt in {1..30}; do
+  if docker compose exec -T app sh /app/healthcheck.sh </dev/null; then
+    break
+  fi
+  if [ "$attempt" = 30 ]; then exit 1; fi
+  sleep 2
+done
 echo ">> deploy OK — GPU wired for app + yolo + stamper"
 REMOTE
 

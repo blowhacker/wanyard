@@ -20,6 +20,13 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=getattr(logging, args.log_level),
                         format="%(asctime)s %(levelname)s %(message)s")
     config = load_config(args.config)
+    if args.command == "record":
+        from .recorder import run
+        path = os.environ["WANYARD_RECORDER_SOCKET"]
+        video_dir = Path(os.environ.get("VIDEO_DIR", "video"))
+        worker = CaptureWorker(SourceDB(config.db_path) if config.db_path else None,
+                               video_dir, VideoSegmentDB(video_dir / "video.db"))
+        return run(worker, path)
     if args.command == "serve":
         return cmd_serve(config)
     if args.command == "yolo-serve":
@@ -47,7 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--log-level", default="INFO",
                         choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve",      help="web server + RTSP recording")
+    sub.add_parser("record", help="standalone RTSP recorder")
+    sub.add_parser("serve", help="web server with embedded or external recorder")
     sub.add_parser("yolo-serve", help="YOLO inference + backfill (separate process/container)")
     rebuild = sub.add_parser("rebuild-events", help="rebuild video events from stored detections")
     rebuild.add_argument("--source", default=None, help="source id to rebuild, for example tapo-garden")
@@ -112,11 +120,18 @@ def cmd_serve(config: AppConfig) -> int:
     source_db      = SourceDB(config.db_path) if config.db_path else None
     video_dir      = Path(os.environ.get("VIDEO_DIR", "video"))
     video_db       = VideoSegmentDB(video_dir / "video.db")
-    capture_worker = CaptureWorker(source_db, video_dir, video_db)
+    socket_path = os.environ.get("WANYARD_RECORDER_SOCKET")
+    recorder = None
+    capture_worker = None
+    if socket_path:
+        from .recorder import RecorderClient
+        recorder = RecorderClient(socket_path)
+    else:
+        capture_worker = CaptureWorker(source_db, video_dir, video_db)
 
     app = make_app(config, source_db=source_db,
                    video_dir=video_dir, video_db=video_db,
-                   capture_worker=capture_worker)
+                   capture_worker=capture_worker, recorder_client=recorder)
     _serve(app, config)
     return 0
 

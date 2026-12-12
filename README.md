@@ -87,17 +87,46 @@ corresponding archived pixels is not exposed as retained footage.
 
 Main services in `docker-compose.yml`:
 
-- **app** (`wanyard`) — web server, APIs, persistent archive recording, and
-  clock-aware HLS/MP4 serving
+- **app** (`wanyard`) — web server, APIs and clock-aware HLS/MP4 serving
+- **recorder** (`wanyard-recorder`) — persistent archive recording, live HLS
+  helper and camera watchdog. A private Unix socket carries status and stop requests.
 - **go2rtc** — camera ingest; serves the live wall over WebRTC (WHEP)
 - **mediamtx** — RTSP relay (sources from go2rtc) and native low-latency HLS
 - **stamper** — attaches the SEI frame clock and republishes stamped streams
 - **yolo** (`wanyard-yolo`) — live detector, thumbnail crops, MP4 backfill
 
+## Recorder handover and releases
+
+For an existing combined installation, use `scripts/deploy.sh --handover` once
+during a maintenance window. This builds and checks the new image, stops the
+combined app, then starts the recorder and web service. Expect a recording gap.
+Do not run a standalone recorder alongside the old combined app. New installations
+can use the normal Compose quick start.
+
+After handover, `scripts/deploy.sh` updates only the web service and checks that
+the recorder container and its start time stayed unchanged. A browser connection
+may drop during this update. Other services keep their existing code.
+Use `scripts/deploy.sh --full` for a coordinated stack update including ingest
+or recorder changes. This interrupts recording.
+
+Verify that each previously active camera appears in
+`/api/settings/status` with a live thread and a growing archive file.
+If the handover fails, use the same Compose files as the deploy (including
+the host override and GPU overlay). Stop the standalone recorder and web app
+before restoring the previous revision and tagged image on the host.
+
+```bash
+docker compose stop -t 90 recorder app
+git switch --detach <previous-revision>
+docker image tag wanyard:before-recorder-split wanyard:latest
+docker compose up -d --no-deps --no-build --pull never --force-recreate app
+```
+
 ## Commands
 
 ```bash
-wanyard serve        # web server, APIs, recording
+wanyard serve        # web server, embedded recording unless WANYARD_RECORDER_SOCKET is set
+wanyard record       # standalone recorder using WANYARD_RECORDER_SOCKET
 wanyard stamp        # SEI frame-clock stamper
 wanyard yolo-serve   # YOLO live detection + MP4 backfill
 wanyard stereo-inspect tapo-front garden-old  # geometry + moving-vehicle timing report
