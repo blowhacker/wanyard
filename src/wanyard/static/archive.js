@@ -40,7 +40,7 @@
   const formatDate = epoch => new Intl.DateTimeFormat(undefined, {
     weekday:'short', year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false
   }).format(new Date(epoch * 1000));
-  const tick = new Intl.DateTimeFormat(undefined, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  const tickLabel = new Intl.DateTimeFormat(undefined, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   const api = (camera, epoch, kind) => `/api/archive/${encodeURIComponent(camera)}/${encodeURIComponent(epoch)}/${kind}`;
 
   async function responseJson(response) {
@@ -54,7 +54,7 @@
     notice.classList.toggle('error', error);
   }
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-  const stamp = i => tick.format(new Date(frames[i] * 1000));
+  const stamp = i => tickLabel.format(new Date(frames[i] * 1000));
   const cursor = $('cursor');
   let fullTimer, generation = 0;
   const cache = new Map();
@@ -171,7 +171,12 @@
     $('play').textContent = '▶';
     $('play').setAttribute('aria-label','Play frames');
   }
-  function advance() {
+  // Use the shortest visible cadence as one tick. Skip nights and long outages.
+  let tick = 1;
+  const minutes = i => Math.max(1, Math.round((frames[i+1]-frames[i])/60));
+  function advance(retry = false) {
+    const gap = minutes(selectedIndex);
+    const ticks = $('pace').value === 'time' && gap <= 60 ? gap / tick : 1;
     playTimer = setTimeout(() => {
       if (!playing) return;
       if (selectedIndex >= frames.length-1) {
@@ -180,9 +185,10 @@
         return;
       }
       const next = preload(selectedIndex+1);
-      if (next.complete) select(selectedIndex+1);
+      if (!next.complete) { advance(true); return; }
+      select(selectedIndex+1);
       advance();
-    }, 100 / Number($('play-speed').value));
+    }, retry ? 16 : 100 * ticks / Number($('play-speed').value));
   }
   function toggle() {
     if (!frames.length) return;
@@ -204,6 +210,8 @@
     });
     left = 0;
     span = frames.length;
+    tick = 60;
+    for (let i=0; i+1<span; i++) tick = Math.min(tick, minutes(i));
     timeline.setAttribute('aria-valuemax', Math.max(1, span));
     for (const id of ['play','step-back','step-forward','export','zoom-in','zoom-out','zoom-value']) $(id).disabled = !span;
     timelineEmpty.classList.toggle('hidden', !!span);
@@ -322,6 +330,9 @@
     if (!playing) display(at(event), true);
   }, {passive:false});
   $('play').onclick = toggle;
+  for (const input of [$('pace'), $('play-speed')]) input.onchange = () => {
+    if (playing) { clearTimeout(playTimer); advance(); }
+  };
   $('step-back').onclick = () => { stop(); select(selectedIndex-1); };
   $('step-forward').onclick = () => { stop(); select(selectedIndex+1); };
   $('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen?.();
@@ -338,7 +349,7 @@
   $('export').onclick = async () => {
     if (!span) return;
     const button = $('export');
-    const params = new URLSearchParams({start:frames[0], end:frames.at(-1), daylight:daylightToggle.checked ? 1 : 0, fps:24});
+    const params = new URLSearchParams({start:frames[0], end:frames.at(-1), daylight:daylightToggle.checked ? 1 : 0, fps:24, pace:$('pace').value});
     button.disabled = true;
     button.textContent = 'Preparing MP4…';
     $('export-error').textContent = '';

@@ -7,7 +7,7 @@ import av
 from PIL import Image
 from starlette.requests import Request
 
-from wanyard.archive import Archive, DEFAULTS, Store, extract, samples, valid
+from wanyard.archive import Archive, DEFAULTS, Store, extract, samples, timed_frames, valid
 from wanyard.timelapse import Timelapses
 
 
@@ -40,6 +40,28 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(samples(rows, 300, 451, None))
         with self.assertRaisesRegex(ValueError, "location"):
             self.archive.plan("garden", {**DEFAULTS, "daylight": True})
+
+    def test_denser_backfill_preserves_history_and_skips_missing_recordings(self):
+        for t in (30, 150, 450):
+            self.store.save(t, t*1000-1500, Image.new("RGB", (64, 36)))
+        config = {**DEFAULTS, "interval": 1}
+        jobs = self.archive.plan("garden", config)
+        self.assertEqual([t for t, row in jobs], [210, 270, 330, 390, 510, 570, 630, 690])
+        for t, _ in jobs:
+            self.store.save(t, t*1000, Image.new("RGB", (64, 36)))
+        self.assertEqual(self.archive.plan("garden", config), [])
+        self.assertEqual(self.archive.plan("garden", DEFAULTS), [])
+        self.assertEqual(self.store.stats()[0], 11)
+        self.assertTrue(self.store.path(28500).exists())
+        self.store.prune(400, 10**9)
+        self.assertEqual(self.archive.plan("garden", config), [])
+
+    def test_time_aware_export_holds_sparse_frames_and_skips_night(self):
+        times = [100, 399.8, 460, 50000]
+        self.assertEqual(timed_frames(times, 2400), [100]*5 + times[1:])
+        self.assertEqual(timed_frames(times, 2), [100, 50000])
+        self.assertEqual(timed_frames([1, 301, 601], 2400), [1, 301, 601])
+        self.assertEqual(timed_frames([1], 2400), [1])
 
     def test_retention_resume_and_preview(self):
         for t in (150, 450):

@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#0e1015">
   <title>Archive — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
-  <link rel="stylesheet" href="/app.css?v=archive-1">
-  <link rel="stylesheet" href="/archive.css?v=archive-1">
-  <link rel="stylesheet" href="/navigation.css?v=archive-1">
-  <script src="/navigation.js?v=archive-1" defer></script>
+  <link rel="stylesheet" href="/app.css?v=archive-2">
+  <link rel="stylesheet" href="/archive.css?v=archive-2">
+  <link rel="stylesheet" href="/navigation.css?v=archive-2">
+  <script src="/navigation.js?v=archive-2" defer></script>
 </head>
 <body>
   <header class="wy-header"><wanyard-nav page="archive"></wanyard-nav>
@@ -44,6 +44,12 @@
           <label for="play-speed">Speed<select id="play-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
           <button id="step-back" type="button" aria-label="Previous frame" disabled>‹</button><button id="step-forward" type="button" aria-label="Next frame" disabled>›</button>
         </div>
+        <label class="pace">Timing
+          <select id="pace" title="Elapsed time holds sparse frames longer. Gaps over an hour are skipped.">
+            <option value="time">Elapsed time</option>
+            <option value="frames">Equal frames</option>
+          </select>
+        </label>
         <div class="keyboard-hint">← → step <span>·</span> Space play <span>·</span> Scroll zoom</div>
         <button id="export" title="Export this date range at 24 fps, sampling up to 2,400 frames" class="export-button" type="button" disabled>Export MP4 <span>↓</span></button>
       </aside>
@@ -58,6 +64,6 @@
       <div id="export-error" class="export-error" role="alert"></div>
     </section>
   </main>
-  <script src="/archive.js?v=archive-1" defer></script>
+  <script src="/archive.js?v=archive-2" defer></script>
 </body>
 </html>

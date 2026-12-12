@@ -1,5 +1,7 @@
 """Independent still archive sampled from completed recordings."""
 import asyncio
+from bisect import bisect_right
+from itertools import accumulate
 from contextlib import contextmanager
 import hashlib
 import json
@@ -47,6 +49,19 @@ def samples(rows, step, after, sun):
                 jobs[target] = row
             target += step
     return sorted(jobs.items())
+
+
+def timed_frames(frames, limit):
+    """Match the player's clock. Collapse long outages and nights to one tick."""
+    if len(frames) < 2:
+        return frames
+    minutes = [max(1, math.floor((b-a)/60 + .5)) for a, b in zip(frames, frames[1:])]
+    tick = min(60, min(minutes))
+    durations = [gap if gap <= 60 else tick for gap in minutes] + [tick]
+    ends = list(accumulate(durations))
+    count = min(limit, max(2, round(ends[-1]/tick)))
+    # Sample on the compressed clock without materialising a frame per minute.
+    return [frames[bisect_right(ends, i*(ends[-1]-tick)/(count-1))] for i in range(count)]
 
 
 def extract(root, row, target, height):
@@ -135,8 +150,13 @@ class Store:
                 db.execute("DELETE FROM cutoff")
                 db.execute("INSERT INTO cutoff VALUES(?)", (target,))
             # A cap eviction must not trigger another backfill on restart.
-            return db.execute("SELECT coalesce(max(t),0) FROM (SELECT max(target) t FROM frames "
-                              "UNION ALL SELECT target FROM cutoff)").fetchone()[0]
+            return db.execute("SELECT coalesce(max(target),0) FROM cutoff").fetchone()[0]
+
+    def occupied(self, since, step):
+        # Scheduled targets are stable even if the decoded keyframe was early.
+        with self.connect() as db:
+            return {t // step for t, in db.execute(
+                "SELECT target FROM frames WHERE target >= ?", (since - step,))}
 
 
 class Archive:
@@ -144,6 +164,7 @@ class Archive:
         self.source = timelapses
         self.root = Path(os.getenv("WANYARD_ARCHIVE_DIR", "data/timelapse"))
         self.progress = {}
+        self.retry_after = {}
         self.wake = asyncio.Event()
 
     def settings(self, camera):
@@ -167,7 +188,7 @@ class Archive:
     def plan(self, camera, config):
         store = Store(self.root, camera)
         oldest = time.time() - config["days"] * 86400 if config["days"] else 0
-        last = store.prune(oldest, config["limit"] * 10**9)
+        cutoff = store.prune(oldest, config["limit"] * 10**9)
         rows = self.rows(camera)
         if not rows:
             return []
@@ -177,16 +198,29 @@ class Archive:
             if not location:
                 raise ValueError("Set a location in Settings to resume daylight capture.")
             sun = windows(location, min(r["media_epoch"] for r in rows), time.time() + 1)
-        return samples(rows, config["interval"] * 60, max(last + 1, oldest), sun)
+        step = config["interval"] * 60
+        since = max(cutoff + 1, oldest, min(r["media_epoch"] for r in rows))
+        occupied = store.occupied(since, step)
+        now = time.monotonic()
+        self.retry_after = {key: until for key, until in self.retry_after.items() if until > now}
+        return [(target, row) for target, row in samples(rows, step, since, sun)
+                if target // step not in occupied and (camera, target) not in self.retry_after]
 
     def capture(self, camera, config, target, row):
         store = Store(self.root, camera)
         if shutil.disk_usage(store.root).free < 2 * 10**9:
             raise OSError("Less than 2 GB free")
-        stamp, image = extract(Path(self.source.video_dir), row, target, config["resolution"])
+        import av
+        try:
+            stamp, image = extract(Path(self.source.video_dir), row, target, config["resolution"])
+        except FileNotFoundError:
+            raise
+        except av.error.FFmpegError as exc:
+            raise ValueError("Recording could not be decoded") from exc
         if config["daylight"] and not windows(self.source.saved_location(), stamp/1000, stamp/1000+.001):
-            return
+            return False
         store.save(target, stamp, image)
+        return True
 
     async def run(self):
         while True:
@@ -206,8 +240,9 @@ class Archive:
                         for target, row in jobs[:12]:
                             if self.wake.is_set():
                                 break
+                            saved = False
                             try:
-                                await asyncio.to_thread(self.capture, camera, config, target, row)
+                                saved = await asyncio.to_thread(self.capture, camera, config, target, row)
                             except FileNotFoundError:
                                 error = "An older recording expired during backfill."
                             except OSError:
@@ -215,6 +250,9 @@ class Archive:
                             except Exception:
                                 LOG.warning("Skipped archive sample %s %s", camera, target, exc_info=True)
                                 error = "A recording could not be decoded."
+                            if not saved:
+                                # Missing or corrupt input must not starve newer recordings.
+                                self.retry_after[camera, target] = time.monotonic() + 3600
                             pending -= 1
                             self.progress[camera] = pending, error
                         busy |= len(jobs) > 12
@@ -301,7 +339,9 @@ class Archive:
                 frames = selected
             if not frames:
                 return JSONResponse({"error": "No archived frames in range."}, 404)
-            if len(frames) > MAX_IMAGES:
+            if query.get("pace") == "time":
+                frames = await asyncio.to_thread(timed_frames, frames, MAX_IMAGES)
+            elif len(frames) > MAX_IMAGES:
                 frames = [frames[round(i*(len(frames)-1)/(MAX_IMAGES-1))] for i in range(MAX_IMAGES)]
             return await export(request, [store.path(round(ts*1000)) for ts in frames])
         return JSONResponse(result, headers={"Cache-Control": "no-store"})

@@ -48,12 +48,17 @@ Open **Settings → Archive** to enable still capture per camera. It starts off
 on new installations. The web service backfills completed recordings in time
 order, then picks up newly completed segments. Choose an interval, maximum
 height, daylight hours, age limit and storage budget. Daylight uses the site
-location. Changing sampling settings affects future captures. Disabling
+location. A shorter interval fills missing time slots where completed recordings
+still exist. Existing frames are kept, including those whose videos expired.
+The worker respects daylight, age and previous storage evictions. Disabling
 capture also pauses archive cleanup.
 
 Open **Archive** at `/archive` to play immediately. Hover to preview, click or
 drag to select, and scroll to zoom. Use Space to play or pause, arrow keys
-to step, and F for fullscreen. Open the original recording while it is still
+to step, and F for fullscreen. **Elapsed time** holds sparse frames longer
+to keep time moving at a consistent rate across interval changes. Gaps over
+an hour are skipped. **Equal frames** displays each still for one tick.
+Export follows the same timing selection. Open the original recording while it is still
 retained. MP4 export uses the selected date range at 24 fps, sampling evenly
 if it exceeds 2,400 frames. The export worker handles one job at a time,
 with limits of 2 GiB input, 4,096 pixels per side and 10 billion total pixels.
