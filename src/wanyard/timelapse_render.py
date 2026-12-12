@@ -20,6 +20,7 @@ def render(
     output: Path,
     progress: Callable[[int], None],
     cancelled: threading.Event,
+    on_frame: Callable[[float], None] | None = None,
 ) -> list[float]:
     """Render a silent 30fps timelapse and return each frame's source epoch.
 
@@ -60,12 +61,16 @@ def render(
         if math.isfinite(epoch) and math.isfinite(length) and length > 0:
             resolved_rows.append((row, path, epoch, epoch + length))
 
+    # Publish complete one-second fragments atomically for the player.
+    playlist = output.with_name("preview.m3u8")
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{width}x{height}",
         "-r", "30", "-i", "-", "-an", "-c:v", "libx264", "-threads", "3",
-        "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart",
-        str(temp_output),
+        "-preset", "veryfast", "-crf", "18", "-g", "30", "-sc_threshold", "0",
+        "-bf", "0", "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "event",
+        "-hls_segment_type", "fmp4", "-hls_flags", "temp_file+independent_segments",
+        str(playlist),
     ]
     encoder = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                stderr=subprocess.PIPE)
@@ -82,6 +87,8 @@ def render(
         assert encoder.stdin is not None
         encoder.stdin.write(scaled.to_ndarray().tobytes())
         actual_times.append(epoch)
+        if on_frame:
+            on_frame(epoch)
         last_time = epoch
 
     try:
@@ -161,6 +168,13 @@ def render(
             encoder.stderr.close()
         if status:
             raise RuntimeError("Timelapse encoding failed" + (f": {stderr.decode(errors='replace').strip()}" if stderr else ""))
+        if cancelled.is_set():
+            raise InterruptedError("Timelapse render cancelled")
+        # Reuse the encoded video for the standalone, seekable download.
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-i", str(playlist),
+            "-c", "copy", "-movflags", "+faststart", str(temp_output),
+        ], check=True, timeout=90)
         os.replace(temp_output, output)
         progress(100)
         return actual_times

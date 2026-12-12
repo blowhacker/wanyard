@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import logging
+import re
 from pathlib import Path
 import tempfile
 import threading
@@ -24,6 +25,7 @@ class Job:
     folder: tempfile.TemporaryDirectory = field(default_factory=tempfile.TemporaryDirectory)
     cancel: threading.Event = field(default_factory=threading.Event)
     status: dict = field(default_factory=lambda: {"state": "running", "progress": 0})
+    times: list[float] = field(default_factory=list)
     task: asyncio.Task | None = None
 
     @property
@@ -52,6 +54,7 @@ class Timelapses:
             Route(base + "/jobs", self.create, methods=["POST"]),
             Route(base + "/jobs/{id}", self.status, methods=["GET", "DELETE"]),
             Route(base + "/jobs/{id}/film.mp4", self.film),
+            Route(base + "/jobs/{id}/preview/{name}", self.preview),
         ]
 
     async def list_cameras(self, request):
@@ -64,44 +67,48 @@ class Timelapses:
             return error("Expected JSON.", 415)
         try:
             data = await request.json()
-            camera, start, end, duration, height = key = tuple(
+            camera, start, end, duration, height = tuple(
                 data[k] for k in ("camera", "start", "end", "duration", "height"))
         except (TypeError, ValueError, KeyError):
             return error("Invalid timelapse settings.")
         if not all(type(n) is int for n in (start, end, duration, height)):
             return error("Times, duration and resolution must be integers.")
-        if not 0 < start < end <= time.time() + 60 or end - start > 7 * 86400:
-            return error("Choose a past interval of up to seven days.")
+        if not 0 < start < end <= 253402300799:
+            return error("Choose a valid time range.")
         if duration not in (15, 20, 30, 60) or height not in (720, 1080):
             return error("Unsupported duration or resolution.")
         if not camera or camera == "all" or camera not in await asyncio.to_thread(self.cameras):
             return error("Choose an available camera.")
+        # Snap to the media clock before choosing the sampling interval or cache key.
+        rows = await asyncio.to_thread(self.db.list_segments, camera, start, min(end, time.time()))
+        closed = [r for r in rows if r["source_id"] == camera and r["end_ts"]
+                  and r["media_epoch"] and (r["duration_sec"] or 0) > 0]
+        if not closed:
+            return error("No completed recordings overlap this range.")
+        closed.sort(key=lambda r: r["media_epoch"])
+        start = max(start, closed[0]["media_epoch"])
+        end = min(end, time.time(), max(r["media_epoch"] + r["duration_sec"] for r in closed))
+        if start >= end:
+            return error("No completed recordings overlap this range.")
+        key = camera, start, end, duration, height
         for ident, job in self.jobs.items():
             if job.key == key and job.status["state"] == "done":
-                return JSONResponse({"id": ident})
+                return JSONResponse({"id": ident, "start": start, "end": end})
         if any(j.status["state"] == "running" for j in self.jobs.values()):
             return error("Another timelapse is rendering. Try again shortly.", 409)
         while len(self.jobs) >= 4:
             self.expire(next(iter(self.jobs)))
         ident = uuid.uuid4().hex
         job = self.jobs[ident] = Job(key)
-        job.task = asyncio.create_task(self.run(ident, job))
-        return JSONResponse({"id": ident}, status_code=202)
+        job.task = asyncio.create_task(self.run(ident, job, closed))
+        return JSONResponse({"id": ident, "start": start, "end": end}, status_code=202)
 
-    def encode(self, job):
-        camera, start, end, duration, height = job.key
-        rows = self.db.list_segments(camera, start, end)
-        closed = [r for r in rows if r["source_id"] == camera and r["end_ts"]
-                  and r["media_epoch"] and (r["duration_sec"] or 0) > 0]
-        if not closed:
-            raise ValueError("No completed recordings in this range. Try an earlier time.")
-        closed.sort(key=lambda r: r["media_epoch"])
-        return render(Path(self.video_dir), closed, start, end, duration, height,
-                      job.film, job.progress, job.cancel)
-
-    async def run(self, ident, job):
+    async def run(self, ident, job, closed):
+        _, start, end, duration, height = job.key
         try:
-            times = await asyncio.to_thread(self.encode, job)
+            times = await asyncio.to_thread(
+                render, Path(self.video_dir), closed, start, end, duration, height,
+                job.film, job.progress, job.cancel, on_frame=job.times.append)
             job.status.update(state="done", progress=100, times=times,
                               missing=max(0, job.key[3] * 30 - len(times)))
         except ValueError as exc:
@@ -136,7 +143,21 @@ class Timelapses:
         if request.method == "DELETE" and job.status["state"] == "running":
             job.cancel.set()
             await asyncio.shield(job.task)
-        return JSONResponse(job.status, headers={"Cache-Control": "no-store"})
+        status = job.status.copy()
+        if status["state"] == "running" and job.film.with_name("preview.m3u8").is_file():
+            status.update(preview=True, times=job.times.copy())
+        return JSONResponse(status, headers={"Cache-Control": "no-store"})
+
+    async def preview(self, request):
+        job = self.jobs.get(request.path_params["id"])
+        name = request.path_params["name"]
+        if not job or not re.fullmatch(r"preview\.m3u8|init\.mp4|preview[0-9]+\.m4s", name):
+            return error("Preview unavailable.", 404)
+        path = job.film.with_name(name)
+        if not path.is_file():
+            return error("Preview unavailable.", 404)
+        mime = "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp4"
+        return FileResponse(path, media_type=mime, headers={"Cache-Control": "no-store"})
 
     async def film(self, request):
         job = self.jobs.get(request.path_params["id"])

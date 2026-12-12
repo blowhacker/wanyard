@@ -23,7 +23,7 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
             headers={"content-type": "application/json"}, json=AsyncMock(return_value=data)))
 
     async def test_validation(self):
-        for changes in (dict(camera="all"), dict(start=700), dict(end=900000),
+        for changes in (dict(camera="all"), dict(start=700), dict(end=0),
                         dict(duration=3600), dict(height=1), dict(start=True)):
             self.assertEqual((await self.create(**changes)).status_code, 400)
         self.db.list_segments.assert_not_called()
@@ -41,7 +41,7 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(job.film.parent.exists())
 
     async def test_cancel_and_single_worker(self):
-        def wait(*args):
+        def wait(*args, **kwargs):
             args[-1].wait(3)
             return []
         with patch("wanyard.timelapse.render", side_effect=wait):
@@ -52,10 +52,15 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_completed_recording(self):
         self.db.list_segments.return_value[0]["end_ts"] = None
-        ident = json.loads((await self.create()).body)["id"]
-        job = self.service.jobs[ident]
-        await job.task
-        self.assertEqual(job.status["state"], "error")
+        self.assertEqual((await self.create()).status_code, 400)
+
+    async def test_future_end_and_old_start_use_actual_archive(self):
+        with patch("wanyard.timelapse.render", return_value=[101.]) as encoder:
+            response = await self.create(start=1, end=4102444800)
+            data = json.loads(response.body)
+            self.assertEqual((data["start"], data["end"]), (100, 700))
+            await self.service.jobs[data["id"]].task
+            self.assertEqual(encoder.call_args.args[2:4], (100, 700))
 
 
 class RenderTests(unittest.TestCase):
@@ -78,6 +83,10 @@ class RenderTests(unittest.TestCase):
             times = render(root, rows, 100, 104, 2, 180, root / "out.mp4",
                            lambda value: None, threading.Event())
             self.assertEqual(len(times), 30)
+            playlist = (root / "preview.m3u8").read_text()
+            self.assertIn("#EXT-X-ENDLIST", playlist)
+            self.assertIn("preview0.m4s", playlist)
+            self.assertTrue((root / "init.mp4").is_file())
             self.assertEqual(times, sorted(set(times)))
             with av.open(str(root / "out.mp4")) as movie:
                 self.assertEqual(movie.streams.video[0].frames, 30)

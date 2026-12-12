@@ -42,11 +42,14 @@ docker compose up --build -d
 
 ## Timelapse
 
-Open **Timelapse** from a camera viewer or visit `/timelapse`. Pick up to seven
-days of recorded footage, then choose the film length and resolution. The default
+Open **Timelapse** from a camera viewer or visit `/timelapse`. Choose a range,
+film length and resolution. The range automatically follows the first and last
+completed recordings available for the selected camera. The default
 samples yesterday from 07:00 to 17:00 in the browser's time zone at 30 fps for
 a 20-second film. Missing samples and unfinished segments shorten the film.
 
+A streaming preview starts during rendering on supported browsers. Pause and
+select **Open recording** to view the source camera at that frame in a new tab.
 The viewer renders one film at a time. It keeps up to four recent results for
 one hour or until the viewer restarts. Download the silent MP4 to keep it.
 Speed and timestamp controls affect playback only.
