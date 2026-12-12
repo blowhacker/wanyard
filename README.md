@@ -50,9 +50,15 @@ a 20-second film. Missing samples and unfinished segments shorten the film.
 
 **Daylight only** samples each day from approximate sunrise to sunset. It
 uses the location saved under **Settings → Location** across cameras and browsers.
-New installations have no preset location. Enter a nearby town’s latitude and
-longitude in decimal degrees (south and west are negative). The optional place
-label is for display. Previous browser-only values are ignored. Times are computed locally
+Search for a nearby town or city and select it from the list. Advanced settings
+allow manual coordinates. New installations have no preset location.
+Search runs locally in your browser. Place data is adapted from
+[GeoNames](https://www.geonames.org/export/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+To refresh the compressed, population-sorted index, download `cities5000.zip`,
+`countryInfo.txt` and `admin1CodesASCII.txt` from the [GeoNames dump](https://download.geonames.org/export/dump/)
+and run `python3 scripts/build_places.py <download-directory>`.
+
+Sunrise and sunset are computed locally
 using [NOAA solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF).
 The Yesterday preset covers the whole daylight period when enabled. Custom
 ranges keep their boundaries, and nights consume no playback time.

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/settings.css?v=notification-area-1">
+  <link rel="stylesheet" href="/settings.css?v=places-1">
 </head>
 <body>
 
@@ -387,26 +387,32 @@
       <section class="s-sec" id="location">
         <div class="s-sec-head">
           <h2 class="s-sec-title">Location</h2>
-          <p class="s-sec-sub">Daylight timelapses use these coordinates for sunrise and sunset across all cameras. A nearby town is enough. Wanyard calculates the times locally.</p>
+          <p class="s-sec-sub">Choose a nearby town or city for sunrise and sunset times on all cameras.</p>
         </div>
         <form class="s-card" id="locationForm">
           <div class="s-card-section">
-            <div class="s-auto-grid">
-              <div class="s-field-row">
-                <label for="siteName">Place label</label>
-                <input id="siteName" type="text" maxlength="80" placeholder="Optional town or city">
-              </div>
-              <div class="s-field-row">
-                <label for="siteLat">Latitude</label>
-                <input id="siteLat" type="number" min="-90" max="90" step="any" required placeholder="−90 to 90">
-                <span class="s-field-hint">South is negative</span>
-              </div>
-              <div class="s-field-row">
-                <label for="siteLon">Longitude</label>
-                <input id="siteLon" type="number" min="-180" max="180" step="any" required placeholder="−180 to 180">
-                <span class="s-field-hint">West is negative</span>
-              </div>
+            <div class="s-field-row">
+              <label for="siteName">Town or city</label>
+              <input id="siteName" type="search" role="combobox" aria-controls="placeResults"
+                aria-autocomplete="list" aria-expanded="false" maxlength="80" autocomplete="off"
+                placeholder="Search by name" disabled>
             </div>
+            <div id="placeResults" role="listbox" aria-label="Matching places" hidden></div>
+            <div id="placeHint" class="s-field-hint" role="status"></div>
+            <details id="manualLocation">
+              <summary>Advanced · Enter coordinates</summary>
+              <div class="s-auto-grid">
+                <div class="s-field-row">
+                  <label for="siteLat">Latitude</label>
+                  <input id="siteLat" type="number" min="-90" max="90" step="any" placeholder="−90 to 90">
+                </div>
+                <div class="s-field-row">
+                  <label for="siteLon">Longitude</label>
+                  <input id="siteLon" type="number" min="-180" max="180" step="any" placeholder="−180 to 180">
+                </div>
+              </div>
+            </details>
+            <p class="place-credit">Offline search · <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></p>
             <div class="s-card-footer">
               <button class="s-btn s-btn-primary" type="submit" disabled>Save location</button>
               <button class="s-btn" id="clearLocation" type="button" hidden>Clear</button>
@@ -536,6 +542,6 @@
     </form>
   </dialog>
 
-  <script src="/settings.js?v=site-location-1"></script>
+  <script src="/settings.js?v=places-1"></script>
 </body>
 </html>

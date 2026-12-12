@@ -1189,3 +1189,18 @@
   }
   .s-health-event-main { white-space: normal; }
 }
+
+#locationForm .s-field-row { grid-template-columns: 100px minmax(0, 1fr); }
+#placeResults { margin: 4px 0 0 110px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+#placeResults [role=option] { padding: 9px 12px; cursor: pointer; background: var(--bg); font-size: 13px; }
+#placeResults [role=option]:hover, #placeResults [aria-selected=true] { background: var(--amber-soft); color: var(--amber); }
+#placeHint:not(:empty) { display: block; white-space: normal; margin: 8px 0; }
+#manualLocation { margin-top: 14px; font-size: 12px; color: var(--txt-2); }
+#manualLocation summary { cursor: pointer; }
+#manualLocation[open] summary { margin-bottom: 12px; }
+.place-credit { font-size: 11px; color: var(--txt-3); margin-top: 10px; }
+.place-credit a { color: var(--txt-2); }
+@media (max-width: 640px) {
+  #locationForm .s-field-row { grid-template-columns: 1fr; gap: 6px; }
+  #placeResults { margin-left: 0; }
+}

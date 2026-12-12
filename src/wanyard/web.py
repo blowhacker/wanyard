@@ -3349,6 +3349,9 @@ def make_app(
         Route("/api/settings/detection-config",  api_settings_detection_config, methods=["GET", "POST"]),
         Route("/api/settings/ntfy",              api_settings_ntfy, methods=["GET", "POST"]),
         Route("/api/settings/ntfy/test",         api_settings_ntfy_test, methods=["POST"]),
+        Route("/api/settings/places", lambda r: FileResponse(
+            static_dir / "places.json.gz", media_type="application/json",
+            headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=604800"})),
         Route("/api/settings/cleanup-config",    api_settings_cleanup_config, methods=["GET", "POST"]),
         Route("/api/settings/cleanup",           api_settings_cleanup,     methods=["POST"]),
         Mount("/", StaticFiles(directory=static_dir, html=True)),

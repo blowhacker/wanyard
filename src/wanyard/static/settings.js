@@ -1299,7 +1299,7 @@ loadMediaHealth();
 loadCleanupConfig();
 setInterval(loadMediaHealth, 30000);
 
-// Installation-wide solar location. The label is for display only.
+// Search the bundled gazetteer in this browser. Only Save writes a location.
 (() => {
   const form = document.getElementById('locationForm');
   const save = form.querySelector('[type=submit]');
@@ -1308,9 +1308,102 @@ setInterval(loadMediaHealth, 30000);
   const name = document.getElementById('siteName');
   const lat = document.getElementById('siteLat');
   const lon = document.getElementById('siteLon');
+  const list = document.getElementById('placeResults');
+  const hint = document.getElementById('placeHint');
+  const manual = document.getElementById('manualLocation');
+  const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  let places, selected = -1, matches = [], revision = 0;
+
+  function closeList() {
+    revision++;
+    list.hidden = true;
+    selected = -1;
+    name.removeAttribute('aria-activedescendant');
+    name.setAttribute('aria-expanded', 'false');
+    hint.textContent = '';
+  }
+  function choose(index) {
+    const [town, area, latitude, longitude] = matches[index];
+    name.value = [town, area].join(', ').slice(0, 80);
+    lat.value = latitude;
+    lon.value = longitude;
+    closeList();
+    save.disabled = false;
+    name.focus();
+  }
+  async function search() {
+    closeList();
+    const current = revision;
+    message.textContent = '';
+    lat.value = lon.value = '';
+    save.disabled = true;
+    const query = fold(name.value);
+    if (!query) return;
+    try {
+      if (!places) {
+        hint.textContent = 'Loading towns and cities…';
+        places = fetch('/api/settings/places').then(r => {
+          if (!r.ok) throw new Error();
+          return r.json();
+        }).then(rows => rows.map(row => ({row, key:fold(row[0]), alias:fold(row[4])})));
+      }
+      const index = await places;
+      if (revision !== current) return;
+      // Population order breaks ties, with exact city matches ahead of prefixes.
+      const exact = [], prefix = [];
+      for (const {row, key, alias} of index) {
+        if (key === query || alias === query) exact.push(row);
+        else if (prefix.length < 8 && (key.startsWith(query) || alias.startsWith(query))) prefix.push(row);
+      }
+      matches = exact.concat(prefix).slice(0, 8);
+      hint.textContent = matches.length ? '' : 'No match. Try a nearby town or enter coordinates below.';
+      list.replaceChildren(...matches.map(([town, area], i) => {
+        const option = document.createElement('div');
+        option.id = 'place-' + i;
+        option.setAttribute('role', 'option');
+        option.textContent = town + ', ' + area;
+        option.addEventListener('mousedown', e => e.preventDefault());
+        option.addEventListener('click', () => choose(i));
+        return option;
+      }));
+      list.hidden = !matches.length;
+      name.setAttribute('aria-expanded', String(!list.hidden));
+    } catch {
+      places = null;
+      if (revision === current) hint.textContent = 'Search unavailable. Try again or enter coordinates below.';
+    }
+  }
+  name.addEventListener('input', search);
+  name.addEventListener('keydown', event => {
+    if (list.hidden) return;
+    if (event.key === 'Escape') { event.preventDefault(); closeList(); return; }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      choose(Math.max(selected, 0));
+      return;
+    }
+    if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const down = event.key === 'ArrowDown';
+    selected = selected < 0 ? (down ? 0 : matches.length - 1)
+      : (selected + (down ? 1 : -1) + matches.length) % matches.length;
+    Array.from(list.children).forEach((option, i) => option.setAttribute('aria-selected', String(i === selected)));
+    name.setAttribute('aria-activedescendant', list.children[selected].id);
+    list.children[selected].scrollIntoView({block:'nearest'});
+  });
+  document.addEventListener('pointerdown', e => {
+    if (e.target !== name && !list.contains(e.target)) closeList();
+  });
+  name.addEventListener('keydown', e => { if (e.key === 'Tab') closeList(); });
+  manual.addEventListener('input', () => {
+    closeList();
+    message.textContent = '';
+    save.disabled = !lat.value || !lon.value;
+  });
   async function sync(value) {
     const loading = value === undefined;
-    save.disabled = clear.disabled = true;
+    closeList();
+    save.disabled = clear.disabled = name.disabled = lat.disabled = lon.disabled = true;
     message.textContent = loading ? 'Loading…' : 'Saving…';
     try {
       const response = await fetch('/api/settings/location', loading ? {} : {
@@ -1328,11 +1421,13 @@ setInterval(loadMediaHealth, 30000);
       message.textContent = err.message;
       message.className = 's-save-msg err';
     } finally {
-      save.disabled = clear.disabled = false;
+      clear.disabled = name.disabled = lat.disabled = lon.disabled = false;
+      save.disabled = !lat.value || !lon.value;
     }
   }
   form.addEventListener('submit', event => {
     event.preventDefault();
+    if (save.disabled) return;
     sync({name:name.value.trim(), latitude:lat.valueAsNumber, longitude:lon.valueAsNumber});
   });
   clear.addEventListener('click', () => sync(null));
