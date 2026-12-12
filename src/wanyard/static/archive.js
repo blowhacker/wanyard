@@ -257,7 +257,6 @@
       if (!data.hasLocation) daylightToggle.checked = false;
       if (!range && allFrames.length) {
         startInput.value = localValue(allFrames[0]);
-        endInput.value = localValue(allFrames.at(-1));
       }
       render();
     } catch (error) {
@@ -268,7 +267,8 @@
   function preset(name) {
     document.querySelectorAll('[data-range]').forEach(button => button.classList.toggle('active', button.dataset.range === name));
     if (!name) return;
-    const end = currentCamera.newest || Date.now()/1000;
+    const now = Date.now()/1000;
+    const end = name === 'all' ? now : (currentCamera.newest || now);
     const start = name === 'all' ? currentCamera.oldest || end : end - (name === 'week' ? 7 : 1)*DAY;
     startInput.value = localValue(start);
     endInput.value = localValue(end);
