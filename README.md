@@ -43,7 +43,7 @@ docker compose up --build -d
 ## Timelapse
 
 Open **Timelapse** from a camera viewer or visit `/timelapse`. Choose a range,
-film length and resolution. The range automatically follows the first and last
+film length and resolution. **All available** spans the first through the last
 completed recordings available for the selected camera. The default
 samples yesterday from 07:00 to 17:00 in the browser's time zone at 30 fps for
 a 20-second film. Missing samples and unfinished segments shorten the film.

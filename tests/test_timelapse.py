@@ -45,6 +45,21 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
         return await self.service.create(Mock(
             headers={"content-type": "application/json"}, json=AsyncMock(return_value=data)))
 
+    async def test_all_available_uses_camera_archive_without_dates(self):
+        self.db.list_segments.return_value.extend([
+            dict(source_id="garden", media_epoch=900000, duration_sec=60, end_ts=900060),
+            dict(source_id="garden", media_epoch=900060, duration_sec=None, end_ts=None),
+            dict(source_id="front", media_epoch=20, duration_sec=300, end_ts=320),
+        ])
+        data = dict(camera="garden", preset="all", duration=20, height=720)
+        with patch("wanyard.timelapse.render", return_value=[101.]):
+            response = await self.service.create(Mock(
+                headers={"content-type": "application/json"}, json=AsyncMock(return_value=data)))
+            result = json.loads(response.body)
+            await self.service.jobs[result["id"]].task
+            self.db.list_segments.assert_called_once_with("garden")
+            self.assertEqual((result["start"], result["end"]), (100, 900060))
+
     async def test_validation(self):
         for changes in (dict(camera="all"), dict(start=700), dict(end=0),
                         dict(duration=3600), dict(height=1), dict(start=True)):

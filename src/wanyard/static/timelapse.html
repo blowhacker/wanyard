@@ -26,6 +26,7 @@
             <option value="today">Today · midnight–now</option>
             <option value="last-hour">Last hour</option>
             <option value="three-days">Previous 3 days</option>
+            <option value="all">All available</option>
             <option value="custom">Custom range</option>
           </select>
         </div>
@@ -120,6 +121,10 @@
       return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
     }
     function setPresetRange(value) {
+      const all = value === 'all';
+      document.getElementById('custom-range').classList.toggle('hidden', all);
+      startInput.disabled = endInput.disabled = all;
+      if (all || value === 'custom') return;
       const now = new Date();
       if (value === 'three-days') {
         const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -140,11 +145,11 @@
       }
     }
     const query = new URLSearchParams(location.search);
-    if (query.get('preset') === 'three-days') preset.value = 'three-days';
+    if (['three-days', 'all'].includes(query.get('preset'))) preset.value = query.get('preset');
     daylight.checked = query.get('daylight') === '1';
     setPresetRange(preset.value);
     updateDaylight();
-    preset.addEventListener('change', () => { if (preset.value !== 'custom') setPresetRange(preset.value); });
+    preset.addEventListener('change', () => setPresetRange(preset.value));
     [startInput, endInput].forEach(input => input.addEventListener('input', () => { preset.value = 'custom'; }));
 
     async function readResponse(response) {
@@ -307,9 +312,10 @@
     }
     form.addEventListener('submit', async event => {
       event.preventDefault(); formError.textContent = '';
-      if (!cameraSelect.value || !startInput.value || !endInput.value) { formError.textContent = 'Choose a camera and both times.'; return; }
+      const all = preset.value === 'all';
+      if (!cameraSelect.value || (!all && (!startInput.value || !endInput.value))) { formError.textContent = 'Choose a camera and both times.'; return; }
       const startDate = new Date(startInput.value), endDate = new Date(endInput.value);
-      if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) { formError.textContent = 'The end time must be after the start time.'; return; }
+      if (!all && !(endDate > startDate)) { formError.textContent = 'The end time must be after the start time.'; return; }
       stopPreview();
       film.autoplay = true;
       coverage.textContent = '';
@@ -323,8 +329,10 @@
       try {
         const payload = {
           camera: cameraSelect.value,
-          start: Math.floor(startDate.getTime() / 1000),
-          end: Math.floor(endDate.getTime() / 1000),
+          ...(all ? {preset: 'all'} : {
+            start: Math.floor(startDate.getTime() / 1000),
+            end: Math.floor(endDate.getTime() / 1000)
+          }),
           duration: Number(document.getElementById('duration').value),
           height: Number(document.getElementById('height').value)
         };

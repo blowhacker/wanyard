@@ -108,8 +108,10 @@ class Timelapses:
             return error("Expected JSON.", 415)
         try:
             data = await request.json()
-            camera, start, end, duration, height = tuple(
-                data[k] for k in ("camera", "start", "end", "duration", "height"))
+            camera, duration, height = data["camera"], data["duration"], data["height"]
+            entire_archive = data.get("preset") == "all"
+            if not entire_archive:
+                start, end = data["start"], data["end"]
         except (TypeError, ValueError, KeyError):
             return error("Invalid timelapse settings.")
         location = data.get("daylight")
@@ -124,23 +126,28 @@ class Timelapses:
             if not valid_coordinates(location):
                 return error("Enter a valid latitude and longitude.")
             lat, lon = location["latitude"], location["longitude"]
-        if not all(type(n) is int for n in (start, end, duration, height)):
-            return error("Times, duration and resolution must be integers.")
-        if not 0 < start < end <= 253402300799:
+        if type(duration) is not int or type(height) is not int:
+            return error("Duration and resolution must be integers.")
+        if not entire_archive and not (type(start) is int and type(end) is int
+                                       and 0 < start < end <= 253402300799):
             return error("Choose a valid time range.")
         if duration not in (15, 20, 30, 60) or height not in (720, 1080):
             return error("Unsupported duration or resolution.")
         if not camera or camera == "all" or camera not in await asyncio.to_thread(self.cameras):
             return error("Choose an available camera.")
         # Snap to the media clock before choosing the sampling interval or cache key.
-        rows = await asyncio.to_thread(self.db.list_segments, camera, start, min(end, time.time()))
+        if entire_archive:
+            rows = await asyncio.to_thread(self.db.list_segments, camera)
+        else:
+            rows = await asyncio.to_thread(self.db.list_segments, camera, start, min(end, time.time()))
         closed = [r for r in rows if r["source_id"] == camera and r["end_ts"]
                   and r["media_epoch"] and (r["duration_sec"] or 0) > 0]
         if not closed:
             return error("No completed recordings overlap this range.")
         closed.sort(key=lambda r: r["media_epoch"])
-        start = max(start, closed[0]["media_epoch"])
-        end = min(end, time.time(), max(r["media_epoch"] + r["duration_sec"] for r in closed))
+        first = closed[0]["media_epoch"]
+        last = min(time.time(), max(r["media_epoch"] + r["duration_sec"] for r in closed))
+        start, end = (first, last) if entire_archive else (max(start, first), min(end, last))
         if start >= end:
             return error("No completed recordings overlap this range.")
         windows = None
