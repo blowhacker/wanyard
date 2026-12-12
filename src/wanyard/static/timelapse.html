@@ -7,7 +7,7 @@
   <title>Timelapse — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
   <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/timelapse.css">
+  <link rel="stylesheet" href="/timelapse.css?v=daylight-1">
   <script src="/hls.min.js"></script>
 </head>
 <body>
@@ -25,12 +25,24 @@
             <option value="yesterday" selected>Yesterday · 07:00–17:00</option>
             <option value="today">Today · midnight–now</option>
             <option value="last-hour">Last hour</option>
+            <option value="three-days">Previous 3 days</option>
             <option value="custom">Custom range</option>
           </select>
         </div>
         <div class="field range" id="custom-range">
           <label>From<input id="start" type="datetime-local" required></label>
           <label>To<input id="end" type="datetime-local" required></label>
+        </div>
+        <div class="field">
+          <label class="toggle-row" for="daylight"><span>Daylight only</span><input id="daylight" type="checkbox"></label>
+          <details id="solar-settings" hidden>
+            <summary id="solar-summary">Sunrise to sunset · London</summary>
+            <div class="advanced">
+              <label>Latitude<input id="latitude" type="number" min="-90" max="90" step="any" value="51.5074" required></label>
+              <label>Longitude<input id="longitude" type="number" min="-180" max="180" step="any" value="-0.1278" required></label>
+            </div>
+            <p class="hint">Use a nearby town’s coordinates. Saved in this browser for this camera.</p>
+          </details>
         </div>
         <div class="field advanced">
           <div><label for="duration">Duration</label><select id="duration"><option value="15">15 seconds</option><option value="20" selected>20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></div>
@@ -59,6 +71,35 @@
     const form = document.getElementById('render-form');
     const cameraSelect = document.getElementById('camera');
     const preset = document.getElementById('preset');
+    const daylight = document.getElementById('daylight');
+    const solarSettings = document.getElementById('solar-settings');
+    const latitude = document.getElementById('latitude');
+    const longitude = document.getElementById('longitude');
+    const yesterday = preset.querySelector('[value="yesterday"]');
+    function locationKey() { return 'wanyard.daylight.' + cameraSelect.value; }
+    function locationLabel() {
+      const name = latitude.value === latitude.defaultValue && longitude.value === longitude.defaultValue
+        ? 'London' : 'Custom location';
+      document.getElementById('solar-summary').textContent = 'Sunrise to sunset · ' + name;
+    }
+    function loadLocation() {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(locationKey())); } catch {}
+      latitude.value = saved?.latitude ?? latitude.defaultValue;
+      longitude.value = saved?.longitude ?? longitude.defaultValue;
+      locationLabel();
+    }
+    function updateDaylight() {
+      solarSettings.hidden = latitude.disabled = longitude.disabled = !daylight.checked;
+      yesterday.textContent = daylight.checked ? 'Yesterday · daylight' : 'Yesterday · 07:00–17:00';
+      if (preset.value === 'yesterday') setPresetRange('yesterday');
+    }
+    daylight.addEventListener('change', updateDaylight);
+    solarSettings.addEventListener('input', locationLabel);
+    for (const field of [latitude, longitude]) {
+      field.addEventListener('invalid', () => { solarSettings.open = true; });
+    }
+    cameraSelect.addEventListener('change', loadLocation);
     const startInput = document.getElementById('start');
     const endInput = document.getElementById('end');
     const formError = document.getElementById('form-error');
@@ -93,20 +134,29 @@
     }
     function setPresetRange(value) {
       const now = new Date();
-      if (value === 'last-hour') {
+      if (value === 'three-days') {
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const start = new Date(end);
+        start.setDate(start.getDate() - 3);
+        startInput.value = localInputValue(start); endInput.value = localInputValue(end);
+      } else if (value === 'last-hour') {
         const start = new Date(now.getTime() - 3600000);
         startInput.value = localInputValue(start); endInput.value = localInputValue(now);
       } else {
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         if (value === 'yesterday') day.setDate(day.getDate() - 1);
-        const start = new Date(day); start.setHours(value === "today" ? 0 : 7, 0, 0, 0);
+        const start = new Date(day); start.setHours(value === "today" || daylight.checked ? 0 : 7, 0, 0, 0);
         const end = new Date(day);
         if (value === 'today') end.setTime(now.getTime());
-        else end.setHours(17, 0, 0, 0);
+        else end.setHours(daylight.checked ? 24 : 17, 0, 0, 0);
         startInput.value = localInputValue(start); endInput.value = localInputValue(end);
       }
     }
-    setPresetRange('yesterday');
+    const query = new URLSearchParams(location.search);
+    if (query.get('preset') === 'three-days') preset.value = 'three-days';
+    daylight.checked = query.get('daylight') === '1';
+    setPresetRange(preset.value);
+    updateDaylight();
     preset.addEventListener('change', () => { if (preset.value !== 'custom') setPresetRange(preset.value); });
     [startInput, endInput].forEach(input => input.addEventListener('input', () => { preset.value = 'custom'; }));
 
@@ -145,7 +195,7 @@
         ? '/?source=' + encodeURIComponent(cameraSelect.value) + '&live=1' : '/';
     }
     cameraSelect.addEventListener('change', updateBackLink);
-    loadCameras().then(updateBackLink);
+    loadCameras().then(() => { updateBackLink(); loadLocation(); });
 
     function showProgress(state, progress = 0) {
       progressWrap.classList.remove('hidden'); resultMeta.classList.remove('hidden');
@@ -291,9 +341,13 @@
           duration: Number(document.getElementById('duration').value),
           height: Number(document.getElementById('height').value)
         };
+        if (daylight.checked) {
+          payload.daylight = {latitude: latitude.valueAsNumber, longitude: longitude.valueAsNumber};
+          try { localStorage.setItem(locationKey(), JSON.stringify(payload.daylight)); } catch {}
+        }
         const data = await readResponse(await fetch('/api/timelapse/jobs', { method:'POST', headers:{ 'Content-Type':'application/json', Accept:'application/json' }, body:JSON.stringify(payload) }));
         if (typeof data.id !== 'string' && typeof data.id !== 'number') throw new Error('Server did not return a job ID.');
-        coverage.textContent = renderedCamera + ' · From ' + formatTimestamp(data.start) + ' up to ' + formatTimestamp(data.end);
+        coverage.textContent = renderedCamera + (payload.daylight ? ' · Daylight only' : '') + ' · From ' + formatTimestamp(data.start) + ' up to ' + formatTimestamp(data.end);
         lastJobId = String(data.id); currentJob = lastJobId; pollJob(currentJob);
       } catch (error) {
         renderButton.disabled = false; cancelButton.classList.add('hidden');

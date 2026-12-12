@@ -14,11 +14,11 @@ main { max-width:1700px; margin:auto; padding:20px; }
 .tl-settings { background:var(--bg); border:1px solid var(--line); padding:16px; border-radius:var(--r-lg); }
 .field { margin-bottom:14px; }
 label { display:block; color:var(--txt-2); font-size:12px; }
-select,input[type=datetime-local],button,.download,.jump {
+select,input[type=datetime-local],input[type=number],button,.download,.jump {
   border:1px solid var(--line); background:var(--surf); border-radius:var(--r);
   font:13px var(--font-ui); color:var(--txt); min-height:36px; padding:7px 10px; cursor:pointer;
 }
-select,input[type=datetime-local] { width:100%; min-width:0; display:block; margin-top:5px; }
+select,input[type=datetime-local],input[type=number] { width:100%; min-width:0; display:block; margin-top:5px; }
 input[type=datetime-local], .timestamp, #progress-value { font:12px var(--font-mono); }
 .range { display:grid; gap:10px; }
 .advanced { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -56,3 +56,8 @@ video,.placeholder { width:100%; aspect-ratio:16/9; max-height:calc(100dvh - 230
   video,.placeholder { max-height:60vh; }
   .range { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
 }
+
+#solar-settings { margin-top:6px; font-size:12px; color:var(--txt-2); }
+#solar-settings summary { color:var(--amber); cursor:pointer; }
+#solar-settings[open] summary { margin-bottom:10px; }
+#solar-settings input { font-family:var(--font-mono); font-size:12px; padding:6px; }

@@ -48,6 +48,13 @@ completed recordings available for the selected camera. The default
 samples yesterday from 07:00 to 17:00 in the browser's time zone at 30 fps for
 a 20-second film. Missing samples and unfinished segments shorten the film.
 
+**Daylight only** samples each day from approximate sunrise to sunset. It
+uses London by default. Expand the location under the toggle to set a nearby
+latitude and longitude per camera in this browser. Times are computed locally
+using [NOAA solar equations](https://gml.noaa.gov/grad/solcalc/solareqns.PDF).
+The Yesterday preset covers the whole daylight period when enabled. Custom
+ranges keep their boundaries, and nights consume no playback time.
+
 A streaming preview starts during rendering on supported browsers. Pause and
 select **Open recording** to view the source camera at that frame in a new tab.
 The viewer renders one film at a time. It keeps up to four recent results for

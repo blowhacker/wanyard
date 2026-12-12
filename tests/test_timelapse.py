@@ -6,6 +6,29 @@ from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from wanyard.timelapse import Timelapses
+from wanyard.daylight import daylight_windows, sample_windows
+
+
+class DaylightTests(unittest.TestCase):
+    def test_london_december_two_days(self):
+        midnight = 1796947200  # 2026-12-11 UTC
+        windows = daylight_windows(midnight, midnight + 172800, 51.5074, -0.1278)
+        self.assertEqual(len(windows), 2)
+        self.assertAlmostEqual(windows[0][0] - midnight, 8*3600, delta=600)
+        self.assertAlmostEqual(windows[0][1] - midnight, 16*3600, delta=600)
+        _, targets = sample_windows(windows, 600)
+        self.assertEqual(len(targets), 600)
+        self.assertTrue(all(lo <= ts < hi for ts, lo, hi in targets))
+        self.assertGreater(targets[300][0] - targets[299][0], 15*3600)
+
+    def test_partial_days_and_night(self):
+        midnight = 1796947200
+        self.assertFalse(daylight_windows(midnight, midnight + 3600, 51.5, 0))
+        noon = midnight + 12*3600
+        self.assertEqual(daylight_windows(noon, noon+3600, 51.5, 0), [(noon, noon+3600)])
+        self.assertFalse(daylight_windows(midnight, midnight+86400, 80, 0))
+        self.assertTrue(daylight_windows(midnight, midnight+86400, -80, 0))
+
 
 
 class TimelapseTests(unittest.IsolatedAsyncioTestCase):
@@ -27,6 +50,16 @@ class TimelapseTests(unittest.IsolatedAsyncioTestCase):
                         dict(duration=3600), dict(height=1), dict(start=True)):
             self.assertEqual((await self.create(**changes)).status_code, 400)
         self.db.list_segments.assert_not_called()
+
+    async def test_daylight_validation_and_cache(self):
+        self.assertEqual((await self.create(daylight={"latitude": 91, "longitude": 1})).status_code, 400)
+        self.assertEqual((await self.create(daylight={"latitude": 51, "longitude": 0})).status_code, 400)
+        with patch("wanyard.timelapse.render", return_value=[101.]) as encoder:
+            for location in [None, {"latitude": 0, "longitude": 180}]:
+                data = json.loads((await self.create(daylight=location)).body)
+                await self.service.jobs[data["id"]].task
+            self.assertEqual(encoder.call_count, 2)
+            self.assertEqual(encoder.call_args.kwargs["windows"], [(100, 700)])
 
     async def test_cache_and_expiry(self):
         with patch("wanyard.timelapse.render", return_value=[101., 102.]) as encoder:

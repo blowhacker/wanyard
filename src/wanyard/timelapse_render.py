@@ -9,6 +9,8 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+from .daylight import sample_windows
+
 
 def render(
     video_dir: Path,
@@ -21,6 +23,7 @@ def render(
     progress: Callable[[int], None],
     cancelled: threading.Event,
     on_frame: Callable[[float], None] | None = None,
+    windows: list[tuple[float, float]] | None = None,
 ) -> list[float]:
     """Render a silent 30fps timelapse and return each frame's source epoch.
 
@@ -43,8 +46,7 @@ def render(
 
     # Targets are exclusive of end, matching the requested source interval.
     frame_count = max(1, int(duration) * 30)
-    step = (float(end) - float(start)) / frame_count
-    targets = [float(start) + (i + 0.5) * step for i in range(frame_count)]
+    step, targets = sample_windows(windows if windows is not None else [(start, end)], frame_count)
 
     # Resolve and validate every path before starting an encoder. This also
     # blocks symlinks inside the archive that point outside it.
@@ -94,13 +96,13 @@ def render(
     try:
         # Process all targets for a segment together, keeping each container
         # open once even when many output frames come from it.
-        by_row: dict[int, list[float]] = {}
+        by_row: dict[int, list[tuple[float, float, float]]] = {}
         row_index = 0
-        for target in targets:
+        for target, lo, hi in targets:
             while row_index < len(resolved_rows) and resolved_rows[row_index][3] <= target:
                 row_index += 1
             if row_index < len(resolved_rows) and resolved_rows[row_index][2] <= target:
-                by_row.setdefault(row_index, []).append(target)
+                by_row.setdefault(row_index, []).append((target, lo, hi))
 
         for index, (_, path, epoch, segment_end) in enumerate(resolved_rows):
             previous = completed
@@ -118,7 +120,7 @@ def render(
                     stream.thread_count = 1
                     accurate = step < 3.0
                     stream.codec_context.skip_frame = "DEFAULT" if accurate else "NONKEY"
-                    for target in wanted:
+                    for target, lo, hi in wanted:
                         if cancelled.is_set():
                             raise InterruptedError("Timelapse render cancelled")
                         offset = max(0.0, target - epoch)
@@ -135,6 +137,11 @@ def render(
                             frame_epoch = epoch + float(frame.time)
                             if frame_epoch < epoch - 0.05 or frame_epoch >= segment_end + 0.1:
                                 continue
+                            # A backward seek can return a keyframe before sunrise.
+                            if frame_epoch < lo:
+                                continue
+                            if frame_epoch >= hi:
+                                break
                             if not accurate:
                                 chosen, chosen_epoch = frame, frame_epoch
                                 break

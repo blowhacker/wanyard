@@ -14,6 +14,7 @@ import uuid
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
+from .daylight import daylight_windows
 from .timelapse_render import render
 
 LOG = logging.getLogger(__name__)
@@ -71,6 +72,14 @@ class Timelapses:
                 data[k] for k in ("camera", "start", "end", "duration", "height"))
         except (TypeError, ValueError, KeyError):
             return error("Invalid timelapse settings.")
+        location = data.get("daylight")
+        if location is not None:
+            if not isinstance(location, dict):
+                return error("Daylight mode requires a latitude and longitude.")
+            lat, lon = location.get("latitude"), location.get("longitude")
+            if (type(lat) not in (float, int) or type(lon) not in (float, int)
+                    or not -90 <= lat <= 90 or not -180 <= lon <= 180):
+                return error("Enter a valid latitude and longitude.")
         if not all(type(n) is int for n in (start, end, duration, height)):
             return error("Times, duration and resolution must be integers.")
         if not 0 < start < end <= 253402300799:
@@ -90,7 +99,13 @@ class Timelapses:
         end = min(end, time.time(), max(r["media_epoch"] + r["duration_sec"] for r in closed))
         if start >= end:
             return error("No completed recordings overlap this range.")
-        key = camera, start, end, duration, height
+        windows = None
+        if location is not None:
+            windows = daylight_windows(start, end, lat, lon)
+            if not windows:
+                return error("This range is entirely at night. Include daylight or turn off Daylight only.")
+            start, end = windows[0][0], windows[-1][1]
+        key = camera, start, end, duration, height, tuple(windows or ())
         for ident, job in self.jobs.items():
             if job.key == key and job.status["state"] == "done":
                 return JSONResponse({"id": ident, "start": start, "end": end})
@@ -100,15 +115,15 @@ class Timelapses:
             self.expire(next(iter(self.jobs)))
         ident = uuid.uuid4().hex
         job = self.jobs[ident] = Job(key)
-        job.task = asyncio.create_task(self.run(ident, job, closed))
+        job.task = asyncio.create_task(self.run(ident, job, closed, windows))
         return JSONResponse({"id": ident, "start": start, "end": end}, status_code=202)
 
-    async def run(self, ident, job, closed):
-        _, start, end, duration, height = job.key
+    async def run(self, ident, job, closed, windows):
+        _, start, end, duration, height, _ = job.key
         try:
             times = await asyncio.to_thread(
                 render, Path(self.video_dir), closed, start, end, duration, height,
-                job.film, job.progress, job.cancel, on_frame=job.times.append)
+                job.film, job.progress, job.cancel, on_frame=job.times.append, windows=windows)
             job.status.update(state="done", progress=100, times=times,
                               missing=max(0, job.key[3] * 30 - len(times)))
         except ValueError as exc:
