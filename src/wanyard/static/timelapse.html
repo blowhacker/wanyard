@@ -7,7 +7,7 @@
   <title>Timelapse — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
   <link rel="stylesheet" href="/app.css?v=archive-2">
-  <link rel="stylesheet" href="/timelapse.css?v=wide-1">
+  <link rel="stylesheet" href="/timelapse.css?v=fit-1">
   <link rel="stylesheet" href="/navigation.css?v=archive-2">
   <script src="/navigation.js?v=unified-1" defer></script>
 </head>
@@ -17,24 +17,17 @@
   </header>
   <main class="archive-page">
     <h1 class="sr-only">Timelapse</h1>
-    <section class="archive-controls" aria-label="Timelapse filters">
-      <label class="control camera-control">Camera<select id="camera" disabled><option>Loading cameras…</option></select></label>
-      <div class="control range-control">
-        <span class="control-label">Date range</span>
-        <div class="range-fields"><label class="sr-only" for="range-start">From</label><input id="range-start" type="datetime-local"><span>to</span><label class="sr-only" for="range-end">To</label><input id="range-end" type="datetime-local"></div>
-      </div>
-      <div class="control view-control"><span class="control-label">View</span><div class="range-presets" role="group" aria-label="Quick date range"><button type="button" data-range="day" class="active">24 hours</button><button type="button" data-range="week">7 days</button><button type="button" data-range="all">All available</button><select id="more-ranges" aria-label="More date ranges"><option value="">More</option><option value="last-hour">Last hour</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="three-days">Previous 3 days</option></select></div></div>
-      <label class="control daylight-control"><span class="control-label">Light</span><span class="check-wrap"><input id="daylight-only" type="checkbox"><span>Daylight only</span></span></label>
-    </section>
-    <div id="notice" class="notice" role="status"></div>
-    <section class="viewer-grid" aria-label="Timelapse viewer">
-      <div class="photo-stage" id="photo-stage">
-        <img id="frame-preview" alt="" draggable="false">
-        <div class="stage-empty" id="stage-empty"><span class="empty-icon">◌</span><span>No frames in this range</span></div>
-        <div class="stage-overlay"><time id="frame-time">—</time><a id="original-link" href="#" target="_blank" rel="noopener" class="original-link hidden">Open recording ↗</a></div>
-        <button id="fullscreen" class="fullscreen" type="button" aria-label="View fullscreen" title="Fullscreen">⛶</button>
-        <div id="scrub-label" class="scrub-label" aria-live="off"></div>
-      </div>
+    <div class="viewer-sidebar">
+      <section class="archive-controls" aria-label="Timelapse filters">
+        <label class="control camera-control">Camera<select id="camera" disabled><option>Loading cameras…</option></select></label>
+        <div class="control range-control">
+          <span class="control-label">Date range</span>
+          <div class="range-fields"><label class="sr-only" for="range-start">From</label><input id="range-start" type="datetime-local"><span>to</span><label class="sr-only" for="range-end">To</label><input id="range-end" type="datetime-local"></div>
+        </div>
+        <div class="control view-control"><span class="control-label">View</span><div class="range-presets" role="group" aria-label="Quick date range"><button type="button" data-range="day" class="active">24 hours</button><button type="button" data-range="week">7 days</button><button type="button" data-range="all">All available</button><select id="more-ranges" aria-label="More date ranges"><option value="">More</option><option value="last-hour">Last hour</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="three-days">Previous 3 days</option></select></div></div>
+        <label class="control daylight-control"><span class="control-label">Light</span><span class="check-wrap"><input id="daylight-only" type="checkbox"><span>Daylight only</span></span></label>
+      </section>
+      <div id="notice" class="notice" role="status"></div>
       <aside class="frame-info">
         <div class="info-label">Frame</div><div id="frame-count" class="frame-count">— <span>/ —</span></div>
         <div id="recording-status" class="recording-status">Waiting for archive</div>
@@ -46,6 +39,15 @@
         <div class="keyboard-hint">← → step <span>·</span> Space play <span>·</span> Scroll zoom</div>
         <button id="export" title="Choose duration and resolution" class="export-button" type="button" disabled>Export MP4 <span>↓</span></button>
       </aside>
+    </div>
+    <section class="viewer-grid" aria-label="Timelapse viewer">
+      <div class="photo-stage" id="photo-stage">
+        <img id="frame-preview" alt="" draggable="false">
+        <div class="stage-empty" id="stage-empty"><span class="empty-icon">◌</span><span>No frames in this range</span></div>
+        <div class="stage-overlay"><time id="frame-time">—</time><a id="original-link" href="#" target="_blank" rel="noopener" class="original-link hidden">Open recording ↗</a></div>
+        <button id="fullscreen" class="fullscreen" type="button" aria-label="View fullscreen" title="Fullscreen">⛶</button>
+        <div id="scrub-label" class="scrub-label" aria-live="off"></div>
+      </div>
     </section>
     <section class="timeline-panel" aria-label="Timeline">
       <div class="timeline-heading"><div><div class="kicker">Timeline</div><div id="timeline-summary" class="timeline-summary">Frames appear here when the archive loads.</div></div><div class="zoom-indicator"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-value" title="Fit all frames">1×</button><button id="zoom-in" aria-label="Zoom in">+</button></div></div>
