@@ -123,7 +123,7 @@ class Store:
             if db.execute("SELECT 1 FROM frames WHERE stamp=? OR target=?", (stamp, target)).fetchone():
                 return
             try:
-                image.save(paths[0], "AVIF", quality=65, speed=6, max_threads=2)
+                image.save(paths[0], "AVIF", quality=45, speed=6, max_threads=2)
                 for path, width in zip(paths[1:], (640, 128)):
                     image.thumbnail((width, width))
                     image.save(path, "JPEG", quality=78)

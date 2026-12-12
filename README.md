@@ -65,7 +65,7 @@ with limits of 2 GiB input, 4,096 pixels per side and 10 billion total pixels.
 
 The archive lives under `data/timelapse` (override with
 `WANYARD_ARCHIVE_DIR` on a persistent volume). Back up this directory with
-the settings database. Each camera has a SQLite index, AVIF stills, and two
+the settings database. Each camera has a SQLite index, AVIF stills (quality 45 for new captures), and two
 JPEG preview sizes. The oldest stills and previews expire together under
 the camera's limits. Zero days removes the age limit. The storage cap counts
 image bytes, excluding filesystem overhead and the index. Capture pauses
