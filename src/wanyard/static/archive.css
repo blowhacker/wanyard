@@ -134,7 +134,3 @@ body { background:var(--bg-stage); }
   .timeline-window { min-height:62px; }
   .frame-tile { height:56px; }
 }
-
-.pace { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 0; color:var(--txt-2); font-size:11px; }
-.pace select { border:1px solid var(--line); background:var(--surf); color:var(--txt); padding:6px; font:12px var(--font-ui); border-radius:var(--r); }
-@media(max-width:650px) { .pace { grid-column:1/-1; margin:0; } }

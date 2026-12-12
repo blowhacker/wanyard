@@ -186,7 +186,7 @@
   function advance() {
     clearTimeout(playTimer);
     const gap = minutes(selectedIndex);
-    const ticks = $('pace').value === 'time' && gap <= 60 ? gap / tick : 1;
+    const ticks = gap <= 60 ? gap / tick : 1;
     playTimer = setTimeout(() => {
       if (!playing) return;
       if (selectedIndex >= frames.length-1) {
@@ -337,7 +337,7 @@
     if (!playing) display(at(event), true);
   }, {passive:false});
   $('play').onclick = toggle;
-  for (const input of [$('pace'), $('play-speed')]) input.onchange = () => {
+  $('play-speed').onchange = () => {
     if (playing) { clearTimeout(playTimer); display(selectedIndex); }
   };
   $('step-back').onclick = () => { stop(); select(selectedIndex-1); };
@@ -356,7 +356,7 @@
   $('export').onclick = async () => {
     if (!span) return;
     const button = $('export');
-    const params = new URLSearchParams({start:frames[0], end:frames.at(-1), daylight:daylightToggle.checked ? 1 : 0, fps:24, pace:$('pace').value});
+    const params = new URLSearchParams({start:frames[0], end:frames.at(-1), daylight:daylightToggle.checked ? 1 : 0, fps:24});
     button.disabled = true;
     button.textContent = 'Preparing MP4…';
     $('export-error').textContent = '';

@@ -55,10 +55,10 @@ capture also pauses archive cleanup.
 
 Open **Archive** at `/archive` to play immediately. Hover to preview, click or
 drag to select, and scroll to zoom. Use Space to play or pause, arrow keys
-to step, and F for fullscreen. **Elapsed time** holds sparse frames longer
-to keep time moving at a consistent rate across interval changes. Gaps over
-an hour are skipped. **Equal frames** displays each still for one tick.
-Export follows the same timing selection. Open the original recording while it is still
+to step, and F for fullscreen. Playback and export follow the time between
+captures. A five-minute interval plays for five times as long as a one-minute
+interval. Gaps over an hour are skipped so playback can jump to the next day.
+Open the original recording while it is still
 retained. MP4 export uses the selected date range at 24 fps, sampling evenly
 if it exceeds 2,400 frames. The export worker handles one job at a time,
 with limits of 2 GiB input, 4,096 pixels per side and 10 billion total pixels.

@@ -335,10 +335,7 @@ class Archive:
                 frames = selected
             if not frames:
                 return JSONResponse({"error": "No archived frames in range."}, 404)
-            if query.get("pace") == "time":
-                frames = await asyncio.to_thread(timed_frames, frames, MAX_IMAGES)
-            elif len(frames) > MAX_IMAGES:
-                frames = [frames[round(i*(len(frames)-1)/(MAX_IMAGES-1))] for i in range(MAX_IMAGES)]
+            frames = await asyncio.to_thread(timed_frames, frames, MAX_IMAGES)
             return await export(request, [store.path(round(ts*1000)) for ts in frames])
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 

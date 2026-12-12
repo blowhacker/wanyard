@@ -83,8 +83,8 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.store.path(450000).exists())
         self.assertEqual(self.archive.plan("garden", DEFAULTS), [])
 
-    async def test_timestamps_and_export(self):
-        for t in (150, 450):
+    async def test_export_follows_timestamps_by_default(self):
+        for t in (150, 450, 510):
             self.store.save(t, t*1000-321, Image.new('RGB', (320, 180)))
         self.assertEqual(self.archive.manifest("garden", 150, 450)['frames'], [449.679])
         request = Request(dict(type='http', method='GET', path='/api/archive/garden/export',
@@ -92,7 +92,7 @@ class ArchiveTests(unittest.IsolatedAsyncioTestCase):
         response = await self.archive.handle(request)
         self.assertEqual(response.status_code, 200, getattr(response, 'body', None))
         with av.open(str(response.path)) as movie:
-            self.assertEqual(len(list(movie.decode(video=0))), 2)
+            self.assertEqual(len(list(movie.decode(video=0))), 7)  # 5 + 1 + final still
         await response.background()
         self.assertFalse(response.path.exists())
 
