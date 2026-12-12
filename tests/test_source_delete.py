@@ -98,6 +98,16 @@ class SourceDeleteTests(unittest.TestCase):
             self.assertTrue(media.exists())
             capture.remove_source.assert_called_once_with("desk")
 
+    def test_unconfirmed_stop_preserves_recordings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, media, capture, route = self._fixture(directory)
+            capture.remove_source.side_effect = ConnectionError("offline")
+            with mock.patch("wanyard.web.native_hls.unregister_source_runtime"):
+                response = asyncio.run(route.endpoint(_request(
+                    "/api/sources/desk", b'{"delete_recordings":true}')))
+            self.assertEqual(response.status_code, 503)
+            self.assertTrue(media.exists())
+
     def test_requested_delete_purges_only_source_recordings(self):
         with tempfile.TemporaryDirectory() as directory:
             source_db, media, capture, route = self._fixture(directory)

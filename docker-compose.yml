@@ -44,6 +44,32 @@ services:
       - ./video:/app/video
       - yolo-run:/run/yolo
 
+  recorder:
+    image: wanyard:latest
+    pull_policy: never
+    container_name: wanyard-recorder
+    restart: unless-stopped
+    stop_grace_period: 90s
+    command: ["-c", "/app/config.yaml", "record"]
+    environment:
+      - VIDEO_DIR=/app/video
+      - WANYARD_RECORDER_SOCKET=/run/recorder/control.sock
+      - WANYARD_RELAY_HOST=mediamtx
+      - WANYARD_RELAY_PATH_SUFFIX=-stamped
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./data:/app/data
+      - ./video:/app/video
+      - recorder-run:/run/recorder
+    healthcheck:
+      test: ["CMD", "python", "-c", "from wanyard.recorder import check; raise SystemExit(check())"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "3"}
+
   app:
     build: .
     image: wanyard:latest
@@ -65,6 +91,7 @@ services:
       options: {max-size: "50m", max-file: "3"}
     command: ["-c", "/app/config.yaml", "serve"]
     environment:
+      - WANYARD_RECORDER_SOCKET=/run/recorder/control.sock
       - VIDEO_DIR=/app/video
       - YOLO_SOCKET=/run/yolo/yolo.sock
       - WANYARD_RELAY_HOST=mediamtx
@@ -90,6 +117,7 @@ services:
       - ./models:/app/models:ro
       - ./video:/app/video
       - yolo-run:/run/yolo
+      - recorder-run:/run/recorder
 
   mediamtx-conf:
     image: wanyard:latest
@@ -203,6 +231,7 @@ services:
       - go2rtc-conf:/config
 
 volumes:
+  recorder-run:
   yolo-run:
   mediamtx-conf:
   go2rtc-conf:

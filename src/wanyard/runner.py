@@ -21,6 +21,7 @@ class CaptureWorker:
         self.video_workers: dict[str, VideoWorker] = {}
         self._threads: dict[str, threading.Thread] = {}
         self._stop = threading.Event()
+        self._sources_lock = threading.RLock()
         self._watchdog: threading.Thread | None = None
 
     def start(self) -> None:
@@ -31,6 +32,11 @@ class CaptureWorker:
         self._watchdog.start()
 
     def _sync_sources(self) -> None:
+        with self._sources_lock:
+            if not self._stop.is_set():
+                self._sync_locked()
+
+    def _sync_locked(self):
         if not self.source_db:
             return
         # live_only cameras stay on the realtime wall (raw ingest) but get no
@@ -70,13 +76,22 @@ class CaptureWorker:
             self._stop.wait(_WATCHDOG_INTERVAL)
             if self._stop.is_set():
                 break
-            self._sync_sources()
-            for source_id, vw in list(self.video_workers.items()):
-                t = self._threads.get(source_id)
-                if t and not t.is_alive():
-                    LOG.warning("recording thread dead for %s — restarting", source_id)
-                    vw._stop.clear()
-                    self._spawn(source_id, vw)
+            try:
+                with self._sources_lock:
+                    if self._stop.is_set():
+                        return
+                    self._sync_locked()
+                    self._restart_dead()
+            except Exception:
+                LOG.exception("recorder watchdog failed, retrying next cycle")
+
+    def _restart_dead(self):
+        for source_id, vw in list(self.video_workers.items()):
+            t = self._threads.get(source_id)
+            if t and not t.is_alive():
+                LOG.warning("recording thread dead for %s — restarting", source_id)
+                vw._stop.clear()
+                self._spawn(source_id, vw)
 
     def thread_health(self) -> dict[str, bool]:
         return {sid: (t.is_alive() if t else False)
@@ -95,17 +110,29 @@ class CaptureWorker:
 
     def remove_source(self, source_id: str) -> None:
         """Stop and join one recorder immediately after its source is removed."""
-        worker = self.video_workers.pop(source_id, None)
-        thread = self._threads.pop(source_id, None)
+        with self._sources_lock:
+            self._remove_locked(source_id)
+
+    def _remove_locked(self, source_id):
+        worker = self.video_workers.get(source_id)
+        thread = self._threads.get(source_id)
         if worker is None:
             return
         LOG.info("source removed, stopping: %s", source_id)
         worker.stop()
         if thread and thread is not threading.current_thread():
             thread.join(timeout=15)
+            if thread.is_alive():
+                raise RuntimeError("recorder did not stop")
+        self.video_workers.pop(source_id, None)
+        self._threads.pop(source_id, None)
 
     def stop(self) -> None:
         self._stop.set()
+        with self._sources_lock:
+            self._stop_all()
+
+    def _stop_all(self):
         for vw in self.video_workers.values():
             vw.stop()
         for t in self._threads.values():

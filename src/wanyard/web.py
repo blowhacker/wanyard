@@ -996,6 +996,7 @@ def make_app(
     video_dir=None,
     video_db=None,
     capture_worker=None,
+    recorder_client=None,
 ) -> Starlette:
     import wanyard
     static_dir = Path(wanyard.__file__).parent / "static"
@@ -1025,6 +1026,16 @@ def make_app(
                 LOG.exception("notification materialize loop error")
             await asyncio.sleep(interval)
 
+    async def _recorders():
+        owner = recorder_client or capture_worker
+        if owner is None:
+            return {}
+        try:
+            return await asyncio.to_thread(owner.recorder_status)
+        except (OSError, ValueError):
+            LOG.warning("recorder status unavailable", exc_info=True)
+            return None
+
     async def _media_health_loop(interval: float):
         while True:
             try:
@@ -1034,9 +1045,7 @@ def make_app(
                     health_store.prune_sources, source_ids
                 )
                 source_statuses = await asyncio.to_thread(_source_statuses)
-                recorder_statuses = (
-                    capture_worker.recorder_status() if capture_worker else {}
-                )
+                recorder_statuses = await _recorders() or {}
                 await asyncio.to_thread(
                     health_collector.sample,
                     source_ids,
@@ -1498,8 +1507,17 @@ def make_app(
         source_db.delete_setting(record_mode_key(source_id))
         if health_collector is not None:
             health_collector.forget_source(source_id)
-        if capture_worker is not None:
-            await asyncio.to_thread(capture_worker.remove_source, source_id)
+        owner = recorder_client or capture_worker
+        if owner is not None:
+            try:
+                await asyncio.to_thread(owner.remove_source, source_id)
+            except (OSError, ValueError, RuntimeError):
+                LOG.exception("could not confirm recorder stop for %s", source_id)
+                await asyncio.to_thread(native_hls.unregister_source_runtime, source_id)
+                return JSONResponse({
+                    "error": "Camera removed. Recorder stop unconfirmed, recordings retained.",
+                    "camera_removed": True,
+                }, status_code=503)
         await asyncio.to_thread(native_hls.unregister_source_runtime, source_id)
         cleanup = None
         if delete_recordings:
@@ -2654,8 +2672,9 @@ def make_app(
             pass
         # Disk usage per source
         source_sizes = _source_storage_sizes(video_dir) if video_dir else {}
-        recording_threads = capture_worker.thread_health() if capture_worker else {}
-        recording_workers = capture_worker.recorder_status() if capture_worker else {}
+        recording_workers = await _recorders()
+        recording_threads = {sid: status["thread_alive"]
+                             for sid, status in (recording_workers or {}).items()}
         return JSONResponse({
             "disk": {"total": disk.total, "used": disk.used, "free": disk.free},
             "video_dir": str(video_dir) if video_dir else None,
@@ -2666,7 +2685,8 @@ def make_app(
             "yolo_connected": yolo_ok,
             "backfill_alive": backfill_alive,
             "recording_threads": recording_threads,
-            "recording_workers": recording_workers,
+            "recorder_connected": recording_workers is not None,
+            "recording_workers": recording_workers or {},
             "latest_event_ts": latest_event_ts,
         })
 

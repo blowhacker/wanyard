@@ -8,7 +8,7 @@ from wanyard.config import load_config
 
 config_path = os.environ.get('WANYARD_CONFIG', '/app/config.yaml')
 try:
-    port = int(os.environ.get('WANYARD_HEALTH_PORT') or load_config(config_path).web.port)
+    port = int(os.environ.get('WANYARD_HEALTH_PORT') or os.environ.get('WANYARD_WEB_PORT') or load_config(config_path).web.port)
 except Exception:
     port = 8091
 
@@ -18,6 +18,10 @@ try:
     d = json.load(r)
 except Exception as e:
     print('status check failed:', e)
+    sys.exit(1)
+
+if not d.get('recorder_connected', True):
+    print('recorder unavailable')
     sys.exit(1)
 
 threads = d.get('recording_threads', {})
