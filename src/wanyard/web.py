@@ -33,6 +33,7 @@ from .detection_settings import (
     detection_settings_payload,
     save_detection_classes,
 )
+from .archive import Archive
 from .media_health import MediaHealthCollector, MediaHealthStore, default_db_path
 from .ntfy import (
     NtfyPublishError,
@@ -1007,6 +1008,7 @@ def make_app(
                  if s["record_mode"] != "live_only"],
         source_db=source_db,
     )
+    archive = Archive(timelapses)
     spatial_store = SpatialStore(
         Path(os.environ.get("WANYARD_SPATIAL_DIR", "data/spatial"))
     )
@@ -1085,6 +1087,7 @@ def make_app(
         notify_task = None
         health_task = None
         spatial_task = None
+        archive_task = None
         if video_db is not None:
             try:
                 interval = float(os.environ.get("NOTIFICATION_POLL_INTERVAL", "5"))
@@ -1109,6 +1112,7 @@ def make_app(
                 )
             except ValueError:
                 spatial_interval = 1.0
+            archive_task = asyncio.create_task(archive.run())
             spatial_task = asyncio.create_task(
                 _spatial_reconstruction_loop(max(0.25, spatial_interval))
             )
@@ -1116,7 +1120,7 @@ def make_app(
             yield
         finally:
             await timelapses.close()
-            for task in (notify_task, health_task, spatial_task):
+            for task in (notify_task, health_task, spatial_task, archive_task):
                 if task is None:
                     continue
                 task.cancel()
@@ -3289,6 +3293,9 @@ def make_app(
 
     routes = [
         *timelapses.routes(),
+        *archive.routes(),
+        Route("/archive", lambda r: FileResponse(
+            static_dir / "archive.html", headers={"Cache-Control": "no-cache"})),
         Route("/timelapse", lambda r: FileResponse(
             static_dir / "timelapse.html", headers={"Cache-Control": "no-cache"})),
         Route("/video/webrtc/{source_path}/whep", serve_webrtc_whep, methods=["POST"]),
