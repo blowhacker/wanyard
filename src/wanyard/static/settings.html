@@ -13,9 +13,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/app.css?v=nav-1">
-  <link rel="stylesheet" href="/settings.css?v=nav-1">
+  <link rel="stylesheet" href="/settings.css?v=archive-1">
   <link rel="stylesheet" href="/navigation.css?v=1">
-  <script src="/navigation.js?v=1"></script>
+  <script src="/navigation.js?v=archive-1"></script>
 </head>
 <body>
 
@@ -52,6 +52,10 @@
       <a href="#location" class="s-side-link">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M13.5 6.5C13.5 10 8 15 8 15S2.5 10 2.5 6.5a5.5 5.5 0 1 1 11 0Z"/><circle cx="8" cy="6.5" r="2"/></svg>
         Location
+      </a>
+      <a href="#archive" class="s-side-link">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.2"><rect x="1" y="2" width="12" height="10" rx="2"/><path d="m2 10 3-3 2 2 2-2 3 3"/><circle cx="9" cy="5" r="1"/></svg>
+        Archive
       </a>
       <a href="#storage" class="s-side-link">
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><rect x="1.5" y="4" width="11" height="6.5" rx="1" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 7h5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M3 4V3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v1" stroke="currentColor" stroke-width="1.2"/></svg>
@@ -415,12 +419,35 @@
       </section>
 
       <!-- Storage -->
+      <section class="s-sec" id="archive">
+        <div class="s-sec-head">
+          <h2 class="s-sec-title">Archive</h2>
+          <p class="s-sec-sub">Save AVIF stills from completed recordings, starting with all available footage. Stills can outlast the original videos.</p>
+        </div>
+        <div class="s-card s-archive-card">
+          <div class="s-card-section">
+            <div class="s-archive-head">
+              <div>
+                <div class="s-card-section-head">Timelapse archive</div>
+                <p class="s-archive-intro">The oldest stills are removed when either limit is reached. Turning off archiving pauses capture and cleanup.</p>
+              </div>
+              <button id="archiveRefreshBtn" class="s-btn-outline" type="button">Refresh</button>
+            </div>
+            <p class="s-archive-location">Daylight hours use your saved location. <a href="#location">Set location</a></p>
+            <div id="archiveCameras" class="s-archive-cameras" aria-live="polite">
+              <div class="s-archive-empty">Loading camera archives…</div>
+            </div>
+            <div id="archiveMsg" class="s-save-msg" role="status"></div>
+          </div>
+        </div>
+
+      </section>
+
       <section class="s-sec" id="storage">
         <div class="s-sec-head">
           <h2 class="s-sec-title">Storage</h2>
           <p class="s-sec-sub">Manage disk usage. Blank fields disable that rule.</p>
         </div>
-
         <!-- Recording quality culled: stamping is SEI codec-copy (archive =
              the camera's own bits), so archive quality/size is the CAMERA's
              encoder setting now. The re-encode fallback (non-h264 input)
@@ -534,6 +561,6 @@
     </form>
   </dialog>
 
-  <script src="/settings.js?v=nav-1"></script>
+  <script src="/settings.js?v=archive-1"></script>
 </body>
 </html>

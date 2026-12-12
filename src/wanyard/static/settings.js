@@ -22,6 +22,220 @@ let _healthHours = 24;
 let _healthSource = '';
 let _detectionConfig = null;
 let _ntfyConfig = null;
+let _archives = [];
+const _archiveDrafts = new Map();
+let _archivesLoading = false;
+
+function archiveDate(value) {
+  return value ? new Date(Number(value) * 1000).toLocaleDateString(undefined, {year:'numeric', month:'short', day:'numeric'}) : '—';
+}
+
+function archiveEstimate(camera) {
+  const bytes = Number(camera.bytes || 0);
+  const count = Number(camera.count || 0);
+  if (!bytes || !count) return 'Collecting enough footage for an estimate';
+  const interval = Math.max(1, Number(camera.interval || 5));
+  const framesPerYear = 365 * (camera.daylight ? 720 : 1440) / interval;
+  const annual = bytes / count * framesPerYear;
+  const retained = Number(camera.days) > 0
+    ? ` · estimated ${fmt.bytes(annual * Number(camera.days) / 365)} at ${camera.days} days`
+    : ' · no age limit';
+  return `Estimated ${fmt.bytes(annual)} per year${retained}`;
+}
+
+function archiveField(labelText, control) {
+  const wrap = document.createElement('label');
+  wrap.className = 's-archive-field';
+  const label = document.createElement('span');
+  label.textContent = labelText;
+  wrap.append(label, control);
+  return wrap;
+}
+
+function archiveSelect(value, choices, ariaLabel) {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', ariaLabel);
+  choices.forEach(([optionValue, label]) => {
+    const option = document.createElement('option');
+    option.value = String(optionValue);
+    option.textContent = label;
+    select.appendChild(option);
+  });
+  select.value = String(value);
+  return select;
+}
+
+function renderArchives() {
+  const root = document.getElementById('archiveCameras');
+  if (!root) return;
+  root.replaceChildren();
+  if (!_archives.length) {
+    const empty = document.createElement('div');
+    empty.className = 's-archive-empty';
+    empty.textContent = 'No cameras configured.';
+    root.appendChild(empty);
+    return;
+  }
+  _archives.forEach(camera => {
+    const source = _sources.find(item => item.id === camera.id);
+    const draft = _archiveDrafts.get(camera.id) || {};
+    const current = {...camera, ...draft};
+    const card = document.createElement('article');
+    card.className = 's-archive-camera';
+    const header = document.createElement('div');
+    header.className = 's-archive-camera-head';
+    const title = document.createElement('div');
+    title.className = 's-archive-camera-title';
+    const name = document.createElement('strong');
+    name.textContent = source?.name || camera.id;
+    const id = document.createElement('span');
+    id.textContent = camera.id;
+    title.append(name);
+    if (name.textContent !== camera.id) title.append(id);
+    const enabledLabel = document.createElement('label');
+    enabledLabel.className = 's-archive-toggle';
+    const enabled = document.createElement('input');
+    enabled.type = 'checkbox';
+    enabled.checked = Boolean(current.enabled);
+    enabled.setAttribute('aria-label', `Archive ${source?.name || camera.id}`);
+    const enabledText = document.createElement('span');
+    enabledText.textContent = 'Archive enabled';
+    enabledLabel.append(enabled, enabledText);
+    const footageLink = document.createElement('a');
+    footageLink.className = 's-archive-link';
+    footageLink.href = `/archive?camera=${encodeURIComponent(camera.id)}`;
+    footageLink.textContent = 'Open archive →';
+    header.append(title, enabledLabel, footageLink);
+
+    const controls = document.createElement('div');
+    controls.className = 's-archive-controls';
+    const interval = archiveSelect(current.interval ?? 5, [[1,'Every minute'],[5,'Every 5 minutes'],[10,'Every 10 minutes'],[15,'Every 15 minutes'],[60,'Every hour']], 'Archive interval');
+    const resolution = archiveSelect(current.resolution ?? 1080, [[720,'720p'],[1080,'1080p'],[0,'Native resolution']], 'Archive resolution');
+    const daylightWrap = document.createElement('label');
+    daylightWrap.className = 's-archive-daylight';
+    const daylight = document.createElement('input');
+    daylight.type = 'checkbox';
+    daylight.checked = Boolean(current.daylight);
+    daylight.setAttribute('aria-label', 'Archive daylight only');
+    const daylightText = document.createElement('span');
+    daylightText.textContent = 'Daylight only';
+    daylightWrap.append(daylight, daylightText);
+    const days = document.createElement('input');
+    days.required = true; days.type = 'number'; days.min = '0'; days.max = '36500'; days.step = '1';
+    days.value = String(current.days ?? 0); days.inputMode = 'numeric';
+    days.setAttribute('aria-label', 'Retention age in days; zero keeps footage indefinitely');
+    const limit = document.createElement('input');
+    limit.required = true; limit.type = 'number'; limit.min = '1'; limit.max = '10000'; limit.step = '1';
+    limit.value = String(current.limit ?? 100); limit.inputMode = 'numeric';
+    limit.setAttribute('aria-label', 'Archive storage limit in gigabytes');
+    controls.append(
+      archiveField('Interval', interval),
+      archiveField('Resolution', resolution),
+      daylightWrap,
+      archiveField('Days (0 = no expiry)', days),
+      archiveField('Limit (GB)', limit),
+    );
+
+    const used = document.createElement('div');
+    used.className = 's-archive-used';
+    const usedStrong = document.createElement('strong');
+    usedStrong.textContent = fmt.bytes(Number(camera.bytes || 0));
+    const usedLabel = document.createElement('span');
+    usedLabel.textContent = ` of ${Number(camera.limit || 100).toLocaleString()} GB · ${Number(camera.count || 0).toLocaleString()} frames`;
+    used.append(usedStrong, usedLabel);
+    const bar = document.createElement('div');
+    bar.className = 's-archive-bar';
+    const fill = document.createElement('span');
+    const limitBytes = Math.max(1, Number(camera.limit || 100)) * 1e9;
+    fill.style.width = `${Math.min(100, Number(camera.bytes || 0) / limitBytes * 100)}%`;
+    bar.appendChild(fill);
+    const estimate = document.createElement('div');
+    estimate.className = 's-archive-estimate';
+    estimate.textContent = archiveEstimate(camera);
+    const coverage = document.createElement('div');
+    coverage.className = 's-archive-coverage';
+    coverage.textContent = `Coverage ${archiveDate(camera.oldest)} — ${archiveDate(camera.newest)}${Number(camera.pending || 0) ? ` · ${Number(camera.pending).toLocaleString()} pending` : ''}`;
+    const error = document.createElement('div');
+    error.className = 's-archive-error';
+    error.textContent = camera.error || '';
+    const actions = document.createElement('div');
+    actions.className = 's-archive-actions';
+    const save = document.createElement('button');
+    save.className = 's-btn s-btn-primary'; save.type = 'button'; save.textContent = 'Save archive settings';
+    const message = document.createElement('span');
+    message.className = 's-save-msg'; message.setAttribute('role', 'status');
+    actions.append(save, message);
+    card.append(header, controls, used, bar, estimate, coverage, error, actions);
+    root.appendChild(card);
+
+    const refreshEstimate = () => {
+      const preview = {...camera, enabled:enabled.checked, interval:Number(interval.value), resolution:Number(resolution.value), daylight:daylight.checked, days:Number(days.value), limit:Number(limit.value)};
+      estimate.textContent = archiveEstimate(preview);
+      usedLabel.textContent = ` of ${Number(limit.value || 0).toLocaleString()} GB · ${Number(camera.count || 0).toLocaleString()} frames`;
+      fill.style.width = `${Math.min(100, Number(camera.bytes || 0) / Math.max(1, Number(limit.value || 1) * 1e9) * 100)}%`;
+    };
+    const rememberDraft = () => {
+      _archiveDrafts.set(camera.id, {
+        enabled:enabled.checked, interval:Number(interval.value), resolution:Number(resolution.value),
+        daylight:daylight.checked, days:days.value, limit:limit.value,
+      });
+      refreshEstimate();
+    };
+    [enabled, interval, resolution, daylight, days, limit].forEach(input => input.addEventListener('change', rememberDraft));
+    days.addEventListener('input', rememberDraft);
+    limit.addEventListener('input', rememberDraft);
+
+    refreshEstimate();
+    save.addEventListener('click', async () => {
+      if (!days.reportValidity() || !limit.reportValidity()) return;
+      const payload = {
+        enabled: enabled.checked,
+        interval: Number(interval.value),
+        resolution: Number(resolution.value),
+        daylight: daylight.checked,
+        days: Number(days.value),
+        limit: Number(limit.value),
+      };
+      save.disabled = true;
+      message.textContent = 'Saving…'; message.className = 's-save-msg';
+      try {
+        const response = await fetch(`/api/archive/${encodeURIComponent(camera.id)}`, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Unable to save (${response.status})`);
+        _archives = _archives.map(item => item.id === camera.id ? {...item, ...payload, ...result} : item);
+        _archiveDrafts.delete(camera.id);
+        const archiveMessage = document.getElementById('archiveMsg');
+        archiveMessage.textContent = `Saved ${source?.name || camera.id}`;
+        archiveMessage.className = 's-save-msg ok';
+        renderArchives();
+      } catch (err) {
+        message.textContent = err.message; message.className = 's-save-msg err';
+      } finally { save.disabled = false; }
+    });
+  });
+}
+
+async function loadArchives() {
+  const root = document.getElementById('archiveCameras');
+  if (!root || _archivesLoading) return;
+  _archivesLoading = true;
+  try {
+    const response = await fetch('/api/archive', {cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Unable to load archives (${response.status})`);
+    _archives = data.cameras || [];
+    root.classList.remove('s-archive-error');
+    renderArchives();
+    document.getElementById('archiveMsg').textContent = '';
+  } catch (error) {
+    root.textContent = error.message || 'Unable to load camera archives.';
+    root.classList.add('s-archive-error');
+  } finally {
+    _archivesLoading = false;
+  }
+}
 
 async function loadStatus() {
   const d = await fetch('/api/settings/status',{cache:'no-store'}).then(r=>r.json()).catch(()=>({}));
@@ -44,7 +258,7 @@ async function loadStatus() {
   const yoloOk    = d.yolo_connected;
   const bfDone    = d.backfill_pending === 0;
   const invalid   = d.backfill_ignored_invalid || 0;
-  const ignoredText = invalid > 0 ? ` · ignored ${invalid} invalid clips` : '';
+  const ignoredText = invalid > 0 ? ` · ignored ${invalid} invalid frames` : '';
   const anyDead   = deadCams.length > 0;
 
   const healthEl  = document.getElementById('pipelineHealth');
@@ -64,7 +278,7 @@ async function loadStatus() {
   } else if (!bfDone && d.backfill_pending > 0) {
     healthClass = 'warn'; healthText = 'Processing';
     subText = `${d.backfill_pending} clips queued for detection${ignoredText} · last event ${fmt.ts(d.latest_event_ts)}`;
-    chipClass = 'warn'; chipTxt.textContent = `Processing: ${d.backfill_pending} clips`;
+    chipClass = 'warn'; chipTxt.textContent = `Processing: ${d.backfill_pending} frames`;
   } else {
     healthClass = 'ok'; healthText = 'Healthy';
     subText = `Detection active · all clips tagged${ignoredText} · last event ${fmt.ts(d.latest_event_ts)}`;
@@ -1275,7 +1489,7 @@ document.getElementById('cleanupBtn').addEventListener('click', async () => {
 
 // ── Sidebar scroll-spy ────────────────────────────────
 const sideLinks = document.querySelectorAll('.s-side-link');
-const sections  = ['system','cameras','detection','media-health','notifications','location','storage'].map(id => document.getElementById(id)).filter(Boolean);
+const sections  = ['system','cameras','detection','media-health','notifications','location','archive','storage'].map(id => document.getElementById(id)).filter(Boolean);
 
 const settingsSection = document.getElementById('settingsSection');
 for (const section of sections) {
@@ -1305,11 +1519,15 @@ sections.forEach(s => observer.observe(s));
 // ── Init ──────────────────────────────────────────────
 loadStatus();
 Promise.all([loadCameras(), loadNtfyConfig()])
-  .then(() => { loadNotificationRules(); loadStatus(); });
+  .then(() => { loadNotificationRules(); loadStatus(); loadArchives(); });
+document.getElementById('archiveRefreshBtn').addEventListener('click', loadArchives);
 loadDetectionConfig();
 loadMediaHealth();
 loadCleanupConfig();
 setInterval(loadMediaHealth, 30000);
+setInterval(() => {
+  if (!document.hidden && !document.getElementById('archiveCameras').contains(document.activeElement)) loadArchives();
+}, 30000);
 
 // Search the bundled gazetteer in this browser. Only Save writes a location.
 (() => {

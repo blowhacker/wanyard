@@ -51,6 +51,7 @@ def samples(rows, step, after, sun):
 
 def extract(root, row, target, height):
     import av
+    root = root.resolve()
     path = (root / row["path"]).resolve()
     path.relative_to(root)
     epoch = row["media_epoch"]
@@ -102,7 +103,7 @@ class Store:
 
     def save(self, target, stamp, image):
         paths = [self.path(stamp, k) for k in SUFFIX]
-        paths[0].parent.mkdir(exist_ok=True)
+        paths[0].parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             if db.execute("SELECT 1 FROM frames WHERE stamp=? OR target=?", (stamp, target)).fetchone():
                 return
@@ -157,6 +158,8 @@ class Archive:
                     oldest=first, newest=last, pending=pending, error=error)
 
     def rows(self, camera):
+        if self.source.db is None:
+            return []
         return [r for r in self.source.db.list_segments(camera)
                 if r["source_id"] == camera and r["end_ts"] and r["media_epoch"]
                 and (r["duration_sec"] or 0) > 0]
@@ -180,7 +183,7 @@ class Archive:
         store = Store(self.root, camera)
         if shutil.disk_usage(store.root).free < 2 * 10**9:
             raise OSError("Less than 2 GB free")
-        stamp, image = extract(Path(self.source.video_dir).resolve(), row, target, config["resolution"])
+        stamp, image = extract(Path(self.source.video_dir), row, target, config["resolution"])
         if config["daylight"] and not windows(self.source.saved_location(), stamp/1000, stamp/1000+.001):
             return
         store.save(target, stamp, image)
@@ -205,6 +208,8 @@ class Archive:
                                 break
                             try:
                                 await asyncio.to_thread(self.capture, camera, config, target, row)
+                            except FileNotFoundError:
+                                error = "An older recording expired during backfill."
                             except OSError:
                                 raise
                             except Exception:
@@ -282,7 +287,7 @@ class Archive:
             return JSONResponse({"error": "Invalid range."}, 400)
         result = await asyncio.to_thread(self.manifest, camera, start, end)
         if request.url.path.endswith("/export"):
-            from .archive_export import export
+            from .archive_export import MAX_IMAGES, export
             frames = result["frames"]
             if query.get("daylight") == "1":
                 sun = iter(result["daylight"])
@@ -296,6 +301,8 @@ class Archive:
                 frames = selected
             if not frames:
                 return JSONResponse({"error": "No archived frames in range."}, 404)
+            if len(frames) > MAX_IMAGES:
+                frames = [frames[round(i*(len(frames)-1)/(MAX_IMAGES-1))] for i in range(MAX_IMAGES)]
             return await export(request, [store.path(round(ts*1000)) for ts in frames])
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
 

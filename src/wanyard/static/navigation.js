@@ -7,6 +7,7 @@ customElements.define('wanyard-nav', class extends HTMLElement {
       ['viewer', 'Viewer', '/?source=all'],
       ['detections', 'Detections', '/detections'],
       ['timelapse', 'Timelapse', '/timelapse'],
+      ['archive', 'Archive', '/archive'],
       ['spatial', 'Spatial', '/spatial'],
       ['settings', 'Settings', '/settings'],
     ];
