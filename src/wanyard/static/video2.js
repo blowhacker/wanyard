@@ -1731,6 +1731,8 @@ function setStatus(state, detail = "") {
   el.status.classList.remove("live", "buffering", "offline", "replay");
   el.status.classList.add(cls);
   textEl.textContent = text;
+  el.status.title = text;
+  el.status.setAttribute('aria-label', text);
 }
 
 function setPlayIcon(playing) {
@@ -2977,12 +2979,32 @@ async function _fillNextGap() {
 }
 
 // ── Source control ────────────────────────────────────
+const viewerCamera = document.getElementById('viewerCamera');
+viewerCamera.addEventListener('change', () => chooseCamera(viewerCamera.value));
+
+function chooseCamera(id) {
+  if (st.source === id) return;
+  const wasLive = liveTail.active;
+  stageZoom.reset();
+  cancelZoneEditor();
+  cancelClipSelection();
+  stopLiveTail(false);
+  st.source = id; st.initDone = false;
+  st.events = []; st.segmentBounds = null; st.zones = []; st.zonesSource = null; st.activeZoneId = null; _eventsRangesClear();
+  renderSrcCtrl(); load().then(pushState);
+  if (wasLive) startLiveTail(id);
+}
+
 function renderSrcCtrl() {
+  const timelapse = document.querySelector('wanyard-nav [data-page="timelapse"]');
+  if (timelapse) timelapse.href = st.source && st.source !== 'all'
+    ? '/timelapse?camera=' + encodeURIComponent(st.source) : '/timelapse';
   if (!el.srcCtrl) return;
   el.srcCtrl.innerHTML = "";
   const rtsp = st.sources.filter(s => s.type === "rtsp");
   if (el.emptyText) el.emptyText.textContent = rtsp.length ? "Choose a source to start" : "No cameras added yet";
   if (el.emptyCta)  el.emptyCta.hidden = !!rtsp.length;
+  viewerCamera.hidden = !rtsp.length;
   if (!rtsp.length) return;
 
   // Live-only cameras have no recorder (no DVR, no live HLS here) — they are
@@ -3009,6 +3031,13 @@ function renderSrcCtrl() {
   }
 
   const items = rtsp.length > 1 ? [{ id:"all", name:"All" }, ...rtsp] : rtsp;
+  const choices = items.map(s => [s.id, (s.name || s.id) + (s.record_mode === "live_only" ? " · live only" : "")]);
+  // Status refreshes must not replace an open native picker.
+  if (choices.length !== viewerCamera.length || choices.some(([id, label], i) =>
+      viewerCamera[i].value !== id || viewerCamera[i].text !== label)) {
+    viewerCamera.replaceChildren(...choices.map(([id, label]) => new Option(label, id)));
+  }
+  viewerCamera.value = selected ? selected.id : items[0].id;
   items.forEach(s => {
     const b = document.createElement("button");
     b.type = "button";
@@ -3031,18 +3060,8 @@ function renderSrcCtrl() {
       dot.classList.toggle("buffering", state === "buffering");
       b.appendChild(dot);
     }
-    b.addEventListener("click", () => {
-      if (st.source === s.id) return;
-      const wasLive = liveTail.active;
-      stageZoom.reset();
-      cancelZoneEditor();
-      cancelClipSelection();
-      stopLiveTail(false);
-      st.source = s.id; st.initDone = false;
-      st.events = []; st.segmentBounds = null; st.zones = []; st.zonesSource = null; st.activeZoneId = null; _eventsRangesClear();
-      renderSrcCtrl(); load().then(pushState);
-      if (wasLive) startLiveTail(s.id);
-    });
+    b.setAttribute("aria-pressed", String(st.source === s.id));
+    b.addEventListener("click", () => chooseCamera(s.id));
     el.srcCtrl.appendChild(b);
   });
 }
@@ -4412,6 +4431,7 @@ function setPlaybackSpeed(idx) {
 
 // Keyboard
 document.addEventListener("keydown", e => {
+  if (e.defaultPrevented || e.target.closest("wanyard-nav")) return;
   if (["INPUT","TEXTAREA","SELECT"].includes(e.target.tagName)) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;  // don't steal browser/OS shortcuts
   if (e.key === " ")           { e.preventDefault(); togglePlayback(); }
@@ -5692,13 +5712,6 @@ function applyQueryState(p) {
   return { ts: Number.isFinite(tsv) && tsv > 0 ? tsv : null, live: p.get("live") === "1" };
 }
 
-const timelapseLink = document.getElementById("v2TimelapseLink");
-timelapseLink?.addEventListener("click", () => {
-  const params = new URLSearchParams();
-  if (st.source && st.source !== "all") params.set("camera", st.source);
-  timelapseLink.href = `/timelapse${params.size ? `?${params}` : ""}`;
-});
-
 function readState() {
   return applyQueryState(new URLSearchParams(location.search));
 }
@@ -5743,16 +5756,6 @@ async function init() {
 }
 
 init();
-
-// Top-left logo → the live wall (god view).
-{
-  const _logo = document.querySelector(".ab-logo");
-  if (_logo) {
-    _logo.style.cursor = "pointer";
-    _logo.title = "Live wall";
-    _logo.addEventListener("click", () => location.assign("/?view=wall"));
-  }
-}
 
 // iOS restores this page from the back-forward cache without re-running init(),
 // and tears down the media on navigate-away → the live <video> comes back dead.

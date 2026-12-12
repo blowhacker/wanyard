@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#06080b">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1015">
   <title>Timelapse — Wanyard</title>
   <link rel="icon" href="/assets/favicon.svg">
-  <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/timelapse.css?v=site-location-1">
+  <link rel="stylesheet" href="/app.css?v=nav-1">
+  <link rel="stylesheet" href="/timelapse.css?v=nav-1">
   <script src="/hls.min.js"></script>
+  <link rel="stylesheet" href="/navigation.css?v=1">
+  <script src="/navigation.js?v=1"></script>
 </head>
 <body>
-  <header>
-    <div class="brand"><a href="/?view=wall" aria-label="Live wall"><img src="/assets/favicon.svg" alt=""></a>Timelapse</div>
-    <a class="back" href="/">← Back to camera</a>
+  <header class="wy-header">
+    <wanyard-nav page="timelapse"></wanyard-nav>
   </header>
   <main>
     <div class="layout">
@@ -182,12 +183,12 @@
         formError.textContent = error.message;
       }
     }
-    function updateBackLink() {
-      document.querySelector('.back').href = cameraSelect.value
-        ? '/?source=' + encodeURIComponent(cameraSelect.value) + '&live=1' : '/';
+    function updateViewerLink() {
+      document.querySelector('wanyard-nav [data-page="viewer"]').href = cameraSelect.value
+        ? '/?source=' + encodeURIComponent(cameraSelect.value) + '&live=1' : '/?source=all';
     }
-    cameraSelect.addEventListener('change', updateBackLink);
-    loadCameras().then(updateBackLink);
+    cameraSelect.addEventListener('change', updateViewerLink);
+    loadCameras().then(updateViewerLink);
 
     function showProgress(state, progress = 0) {
       progressWrap.classList.remove('hidden'); resultMeta.classList.remove('hidden');

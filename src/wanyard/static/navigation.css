@@ -1,0 +1,85 @@
+/* Shared page frame. Keep local controls beside navigation, never inside its menu. */
+.wy-header {
+  position: relative;
+  z-index: 30;
+  height: 48px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
+  gap: 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  color: var(--txt);
+  font-family: var(--font-ui);
+}
+wanyard-nav, .wy-brand, #wy-pages, #wy-pages a {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+wanyard-nav { position: relative; flex: none; margin-right: auto; gap: 22px; }
+.wy-brand, #wy-pages a { text-decoration: none; white-space: nowrap; }
+.wy-brand { gap: 9px; font-size: 15px; font-weight: 600; letter-spacing: -.025em; color: var(--txt); }
+.wy-brand img { display: block; border-radius: var(--r-sm); }
+#wy-pages { gap: 2px; }
+#wy-pages a {
+  position: relative;
+  padding: 0 11px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--txt-2);
+}
+#wy-pages a:hover, .wy-brand:hover { color: var(--txt); }
+#wy-pages a[aria-current] { color: var(--amber); }
+#wy-pages a[aria-current]::after {
+  content: ""; position: absolute; bottom: -1px; height: 2px; left: 10px; right: 10px;
+  background: var(--amber); border-radius: 2px;
+}
+.wy-header .wy-toggle { display: none; }
+.wy-header :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--amber); outline-offset: -2px; border-radius: var(--r-sm);
+}
+@media (max-width: 1050px) {
+  .wy-header { gap: 10px; padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); }
+  wanyard-nav { gap: 6px; }
+  .wy-brand span { display: none; }
+  .wy-header .wy-toggle {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: transparent; color: var(--txt); padding: 0 5px; height: 40px;
+    border: none; font: 500 14px var(--font-ui); white-space: nowrap; cursor: pointer;
+  }
+  .wy-toggle svg { color: var(--txt-2); }
+  .wy-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+  .wy-toggle[aria-expanded=false] + #wy-pages { display: none; }
+  #wy-pages {
+    position: absolute; top: calc(100% + 5px); left: 0; width: 216px;
+    max-height: calc(100dvh - 64px); height: auto; overflow: auto;
+    flex-direction: column; align-items: stretch; padding: 5px; gap: 2px;
+    background: var(--surf); border: 1px solid var(--line);
+    box-shadow: 0 14px 32px #0008; border-radius: var(--r-lg);
+  }
+  #wy-pages a { height: 42px; flex: none; border-radius: var(--r); font-size: 14px; }
+  #wy-pages a:hover { background: var(--surf-2); }
+  #wy-pages a[aria-current] { background: var(--amber-soft); }
+  #wy-pages a[aria-current]::after { display: none; }
+}
+@media (max-width: 380px) {
+  .wy-header { gap: 6px; }
+  .wy-header .wy-toggle { padding: 0 2px; font-size: 13px; gap: 3px; }
+}
+.wy-header [hidden] { display: none; }
+.wy-header .ab-icon { width: 34px; height: 34px; }
+.wy-header .ab-icon:hover { background: var(--surf); color: var(--txt); }
+.wy-picker {
+  display: none;
+  min-width: 0;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surf);
+  color: var(--txt);
+  font: 500 13px var(--font-ui);
+  text-overflow: ellipsis;
+}

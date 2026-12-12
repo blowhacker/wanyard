@@ -1,12 +1,8 @@
 :root { color-scheme: dark; }
 body { background:var(--bg-stage); }
-header, .brand, .actions, .transport, .progress-head, .toggle-row, .playback {
+.actions, .transport, .progress-head, .toggle-row, .playback {
   display:flex; align-items:center; gap:10px;
 }
-header { height:48px; padding:0 20px; background:var(--bg); border-bottom:1px solid var(--line); }
-.brand { font-size:14px; font-weight:500; }
-.brand img { display:block; width:22px; height:22px; border-radius:var(--r-sm); }
-.back { margin-left:auto; font-size:12px; color:var(--txt-2); }
 a { text-decoration:none; color:var(--amber); }
 a:hover { color:var(--txt); }
 main { max-width:1700px; margin:auto; padding:20px; }
@@ -49,7 +45,6 @@ video,.placeholder { width:100%; aspect-ratio:16/9; max-height:calc(100dvh - 230
 .hidden { display:none !important; }
 @media(max-width:900px) {
   main { padding:12px; }
-  header { padding:0 12px; }
   .layout { grid-template-columns:minmax(0,1fr); gap:14px; }
   .tl-settings { padding:12px; }
   .result.active { grid-row:1; }

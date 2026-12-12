@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Detections — Wanyard</title>
-    <meta name="theme-color" content="#06080b">
+    <meta name="theme-color" content="#0e1015">
     <link rel="icon" href="/favicon.ico" sizes="any">
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
@@ -12,18 +12,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/app.css">
-    <link rel="stylesheet" href="/detections.css?v=15">
+    <link rel="stylesheet" href="/app.css?v=nav-1">
+    <link rel="stylesheet" href="/detections.css?v=nav-1">
+    <link rel="stylesheet" href="/navigation.css?v=1">
+    <script src="/navigation.js?v=1"></script>
   </head>
   <body>
     <div class="dw-sticky">
-      <header class="dw-head">
-        <div class="dw-brand">
-          <a class="dw-logo" href="/?view=wall" title="Live wall" aria-label="Open live camera wall">
-            <img src="/assets/favicon.svg" alt="">
-          </a>
-          <h1 class="dw-title">Detections</h1>
-        </div>
+      <header class="wy-header">
+        <wanyard-nav page="detections"></wanyard-nav>
         <div id="dwSummary" class="dw-summary" aria-live="polite">Loading</div>
         <nav class="dw-actions" aria-label="Detection controls">
           <div class="dw-view-switch" role="group" aria-label="Detection view">
@@ -36,12 +33,6 @@
           <button id="dwRefresh" class="dw-icon" type="button" title="Refresh detections" aria-label="Refresh detections">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12.5 5.2A5 5 0 1 0 13 9" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/><path d="M10.1 2.8h2.8v2.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <a class="dw-icon" href="/spatial" title="Spatial reconstructions" aria-label="Open spatial reconstructions">
-            <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden="true"><path d="m8.5 1.8 6 3.4v6.6l-6 3.4-6-3.4V5.2l6-3.4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="m2.7 5.3 5.8 3.3 5.8-3.3M8.5 8.6v6.3" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
-          </a>
-          <a class="dw-icon" href="/settings" title="Settings" aria-label="Settings">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.3"/><path d="M8 2v1.5M8 12.5V14M2 8h1.5M12.5 8H14M3.8 3.8l1 1M11.2 11.2l1 1M3.8 12.2l1-1M11.2 4.8l1-1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-          </a>
         </nav>
       </header>
 

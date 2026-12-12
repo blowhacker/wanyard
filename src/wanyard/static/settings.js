@@ -1277,6 +1277,18 @@ document.getElementById('cleanupBtn').addEventListener('click', async () => {
 const sideLinks = document.querySelectorAll('.s-side-link');
 const sections  = ['system','cameras','detection','media-health','notifications','location','storage'].map(id => document.getElementById(id)).filter(Boolean);
 
+const settingsSection = document.getElementById('settingsSection');
+for (const section of sections) {
+  settingsSection.add(new Option(section.querySelector('.s-sec-title').textContent, section.id));
+}
+settingsSection.addEventListener('change', () => {
+  const section = document.getElementById(settingsSection.value);
+  if (!section) return;
+  location.hash = section.id;
+  section.scrollIntoView();
+  settingsSection.value = '';
+});
+
 const observer = new IntersectionObserver(entries => {
   entries.forEach(entry => {
     if (entry.isIntersecting) {

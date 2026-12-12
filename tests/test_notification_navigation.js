@@ -76,6 +76,7 @@ test("status has a stable leftmost slot in the app-bar controls", () => {
   );
   const controls = html.slice(html.indexOf('<div class="ab-right">'), html.indexOf("</header>"));
 
-  assert.ok(controls.indexOf('id="v2Status"') < controls.indexOf('href="/spatial"'));
+  assert.match(controls, /^<div class="ab-right">\s*<div id="v2Status"/);
+  assert.ok(controls.includes('id="v2NotificationsToggle"'));
   assert.match(css, /\.ab-status\s*\{[^}]*width: 112px;[^}]*flex: 0 0 112px;/s);
 });

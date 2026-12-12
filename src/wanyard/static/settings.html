@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Settings — Cam Viewer</title>
-  <meta name="theme-color" content="#111217">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Settings — Wanyard</title>
+  <meta name="theme-color" content="#0e1015">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
@@ -12,30 +12,22 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/app.css">
-  <link rel="stylesheet" href="/settings.css?v=places-1">
+  <link rel="stylesheet" href="/app.css?v=nav-1">
+  <link rel="stylesheet" href="/settings.css?v=nav-1">
+  <link rel="stylesheet" href="/navigation.css?v=1">
+  <script src="/navigation.js?v=1"></script>
 </head>
 <body>
 
-  <header class="appbar s-appbar">
-    <div class="ab-left">
-      <a class="ab-logo" href="/" title="Home" aria-label="Home">
-        <img src="/assets/favicon.svg" alt="">
-      </a>
-      <div class="ab-title">Cam Viewer</div>
-      <div class="ab-sep"></div>
-      <nav class="s-crumb" aria-label="Breadcrumb">
-        <a href="/">Monitor</a>
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M3.5 2 L7 5 L3.5 8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <b>Settings</b>
-      </nav>
-    </div>
-    <div class="ab-right">
-      <div id="pipelineChip" class="s-pipeline-chip" hidden>
+  <header class="wy-header s-appbar">
+    <wanyard-nav page="settings"></wanyard-nav>
+    <select id="settingsSection" class="wy-picker" aria-label="Jump to settings section">
+      <option value="">Jump to…</option>
+    </select>
+    <div id="pipelineChip" class="s-pipeline-chip" hidden>
         <span class="s-pip-dot"></span>
         <span id="pipelineText">--</span>
       </div>
-    </div>
   </header>
 
   <div class="s-page">
@@ -542,6 +534,6 @@
     </form>
   </dialog>
 
-  <script src="/settings.js?v=places-1"></script>
+  <script src="/settings.js?v=nav-1"></script>
 </body>
 </html>
