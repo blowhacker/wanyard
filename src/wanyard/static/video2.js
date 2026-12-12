@@ -5692,6 +5692,13 @@ function applyQueryState(p) {
   return { ts: Number.isFinite(tsv) && tsv > 0 ? tsv : null, live: p.get("live") === "1" };
 }
 
+const timelapseLink = document.getElementById("v2TimelapseLink");
+timelapseLink?.addEventListener("click", () => {
+  const params = new URLSearchParams();
+  if (st.source && st.source !== "all") params.set("camera", st.source);
+  timelapseLink.href = `/timelapse${params.size ? `?${params}` : ""}`;
+});
+
 function readState() {
   return applyQueryState(new URLSearchParams(location.search));
 }

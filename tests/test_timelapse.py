@@ -1,0 +1,84 @@
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from wanyard.timelapse import Timelapses
+
+
+class TimelapseTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.db = Mock()
+        self.db.list_segments.return_value = [
+            dict(source_id="garden", media_epoch=100, duration_sec=600, end_ts=700)]
+        self.service = Timelapses(Path("/video"), self.db, lambda: ["garden"])
+        self.addAsyncCleanup(self.service.close)
+
+    async def create(self, **changes):
+        data = dict(camera="garden", start=100, end=700, duration=20, height=720)
+        data.update(changes)
+        return await self.service.create(Mock(
+            headers={"content-type": "application/json"}, json=AsyncMock(return_value=data)))
+
+    async def test_validation(self):
+        for changes in (dict(camera="all"), dict(start=700), dict(end=900000),
+                        dict(duration=3600), dict(height=1), dict(start=True)):
+            self.assertEqual((await self.create(**changes)).status_code, 400)
+        self.db.list_segments.assert_not_called()
+
+    async def test_cache_and_expiry(self):
+        with patch("wanyard.timelapse.render", return_value=[101., 102.]) as encoder:
+            response = await self.create()
+            ident = json.loads(response.body)["id"]
+            job = self.service.jobs[ident]
+            await job.task
+            self.assertEqual(job.status["missing"], 598)
+            self.assertEqual((await self.create()).body, response.body)
+            encoder.assert_called_once()
+            self.service.expire(ident)
+            self.assertFalse(job.film.parent.exists())
+
+    async def test_cancel_and_single_worker(self):
+        def wait(*args):
+            args[-1].wait(3)
+            return []
+        with patch("wanyard.timelapse.render", side_effect=wait):
+            ident = json.loads((await self.create()).body)["id"]
+            self.assertEqual((await self.create(height=1080)).status_code, 409)
+            response = await self.service.status(Mock(method="DELETE", path_params={"id": ident}))
+            self.assertEqual(json.loads(response.body)["state"], "cancelled")
+
+    async def test_no_completed_recording(self):
+        self.db.list_segments.return_value[0]["end_ts"] = None
+        ident = json.loads((await self.create()).body)["id"]
+        job = self.service.jobs[ident]
+        await job.task
+        self.assertEqual(job.status["state"], "error")
+
+
+class RenderTests(unittest.TestCase):
+    def test_dense_sampling_and_gap(self):
+        import av
+        import shutil
+        import subprocess
+        import tempfile
+        import threading
+        from wanyard.timelapse_render import render
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg required")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                "testsrc2=size=160x90:rate=15", "-t", "2", "-g", "15",
+                "-c:v", "libx264", str(root / "camera.mp4")], check=True)
+            rows = [dict(path="camera.mp4", media_epoch=100, duration_sec=2)]
+            times = render(root, rows, 100, 104, 2, 180, root / "out.mp4",
+                           lambda value: None, threading.Event())
+            self.assertEqual(len(times), 30)
+            self.assertEqual(times, sorted(set(times)))
+            with av.open(str(root / "out.mp4")) as movie:
+                self.assertEqual(movie.streams.video[0].frames, 30)
+                self.assertFalse(movie.streams.audio)

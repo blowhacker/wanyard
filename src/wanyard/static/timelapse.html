@@ -10,6 +10,8 @@
     * { box-sizing:border-box; }
     body { min-height:100vh; margin:0; }
     .topbar { height:64px; padding:0 clamp(18px,4vw,52px); display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #202426; }
+    .back { color:#aab3ad; text-decoration:none; font-size:12px; }
+    .back:hover { color:#edf0ed; }
     .brand { display:flex; align-items:center; gap:11px; color:#f2f4f1; font-size:14px; font-weight:650; letter-spacing:.015em; }
     .mark { width:26px; height:26px; border:1px solid #83a793; border-radius:8px; display:grid; place-items:center; color:#a8c7b3; }
     .mark svg { width:14px; height:14px; }
@@ -26,7 +28,7 @@
     select { cursor:pointer; padding-right:30px; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%2395a29a' stroke-width='1.3'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 10px center; }
     input[type="datetime-local"] { color-scheme:dark; }
     :focus-visible { outline:2px solid #83a793; outline-offset:2px; }
-    .range { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .range { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
     .range label { margin:0; }
     .range input { margin-top:7px; }
     .advanced { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -50,7 +52,9 @@
     .track { height:4px; margin-top:10px; overflow:hidden; border-radius:9px; background:#222a26; }
     .bar { width:0; height:100%; border-radius:inherit; background:#86a993; transition:width .25s ease; }
     .result-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-top:14px; color:#7f8984; font-size:12px; }
-    .result-meta .actions { display:flex; gap:8px; }
+    .result-meta .actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .playback { display:flex; align-items:center; gap:7px; color:#9aa39e; font-size:12px; }
+    .playback select { width:auto; min-height:36px; padding-top:7px; padding-bottom:7px; }
     .hidden { display:none !important; }
     @media (max-width:760px) { .layout { grid-template-columns:1fr; gap:16px; } .panel { padding:17px; } .stage { min-height:210px; } video { max-height:58vh; } }
     @media (max-width:430px) { .advanced { grid-template-columns:1fr 1fr; } .range { grid-template-columns:1fr; gap:10px; } .result-meta { align-items:flex-start; flex-direction:column; } }
@@ -59,7 +63,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none"><path d="M2.5 11.5 6 8l2.1 2.1 2.4-2.4 3 3.8M3 4.5h10" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Wanyard</div>
-    <div class="eyebrow">Timelapse</div>
+    <a class="back" href="/">← Back to camera</a>
   </header>
   <main>
     <div class="intro"><div class="eyebrow">Camera archive</div><h1>Create a timelapse</h1></div>
@@ -70,7 +74,7 @@
           <label for="preset">Time range</label>
           <select id="preset">
             <option value="yesterday" selected>Yesterday · 07:00–17:00</option>
-            <option value="today">Today · 07:00–17:00</option>
+            <option value="today">Today · midnight–now</option>
             <option value="last-hour">Last hour</option>
             <option value="custom">Custom range</option>
           </select>
@@ -79,25 +83,26 @@
           <label>From<input id="start" type="datetime-local" required></label>
           <label>To<input id="end" type="datetime-local" required></label>
         </div>
+        <p style="margin:-6px 0 16px;color:#77817d;font-size:11px;line-height:1.5">Choose up to 7 days. Only completed footage is available.</p>
         <div class="field advanced">
           <div><label for="duration">Duration</label><select id="duration"><option value="15">15 seconds</option><option value="20" selected>20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></div>
           <div><label for="height">Resolution</label><select id="height"><option value="720">720p</option><option value="1080">1080p</option></select></div>
         </div>
-        <label class="toggle-row" for="show-timestamp"><span>Show timestamp on video</span><input id="show-timestamp" type="checkbox"></label>
+        <label class="toggle-row" for="show-timestamp"><span>Show timestamp during playback</span><input id="show-timestamp" type="checkbox" checked></label>
         <button class="primary" id="render-button" type="submit" disabled>Create timelapse</button>
         <div class="error" id="form-error" role="alert"></div>
       </form>
       <section class="result" aria-label="Timelapse render">
         <div class="stage">
           <div id="placeholder" class="placeholder"><strong>Your timelapse preview</strong>Choose a camera and time range, then create your video.</div>
-          <video id="film" class="hidden" playsinline controls preload="metadata"></video>
+          <video id="film" class="hidden" playsinline controls muted autoplay loop preload="metadata"></video>
           <div id="timestamp" class="timestamp hidden"></div>
         </div>
         <div id="progress-wrap" class="progress-wrap hidden" aria-live="polite">
           <div class="progress-head"><strong id="job-state">Preparing video…</strong><span id="progress-value">0%</span></div>
           <div class="track" role="progressbar" aria-label="Render progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-bar" class="bar"></div></div>
         </div>
-        <div id="result-meta" class="result-meta hidden"><span id="result-note"></span><div class="actions"><button id="cancel-button" class="quiet hidden" type="button">Cancel render</button><a id="download" class="download hidden" download="wanyard-timelapse.mp4" href="#">Download MP4</a></div></div>
+        <div id="result-meta" class="result-meta hidden"><span id="result-note"></span><div class="actions"><label class="playback" for="speed">Speed<select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label><button id="cancel-button" class="quiet hidden" type="button">Cancel render</button><a id="download" class="download hidden" download="wanyard-timelapse.mp4" href="#">Download MP4</a></div></div>
       </section>
     </div>
   </main>
@@ -111,6 +116,7 @@
     const renderButton = document.getElementById('render-button');
     const placeholder = document.getElementById('placeholder');
     const film = document.getElementById('film');
+    const speed = document.getElementById('speed');
     const progressWrap = document.getElementById('progress-wrap');
     const resultMeta = document.getElementById('result-meta');
     const progressBar = document.getElementById('progress-bar');
@@ -125,7 +131,6 @@
     let currentJob = null;
     let pollTimer = null;
     let frameTimes = [];
-    let stamped = false;
 
     function localInputValue(date) {
       const pad = n => String(n).padStart(2, '0');
@@ -139,13 +144,16 @@
       } else {
         const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         if (value === 'yesterday') day.setDate(day.getDate() - 1);
-        const start = new Date(day); start.setHours(7, 0, 0, 0);
-        const end = new Date(day); end.setHours(17, 0, 0, 0);
+        const start = new Date(day); start.setHours(value === "today" ? 0 : 7, 0, 0, 0);
+        const end = new Date(day);
+        if (value === 'today') end.setTime(now.getTime());
+        else end.setHours(17, 0, 0, 0);
         startInput.value = localInputValue(start); endInput.value = localInputValue(end);
       }
     }
     setPresetRange('yesterday');
     preset.addEventListener('change', () => { if (preset.value !== 'custom') setPresetRange(preset.value); });
+    [startInput, endInput].forEach(input => input.addEventListener('input', () => { preset.value = 'custom'; }));
 
     async function readResponse(response) {
       let data;
@@ -155,7 +163,7 @@
     }
     async function loadCameras() {
       try {
-        const data = await readResponse(await fetch('/cameras', { headers: { Accept: 'application/json' } }));
+        const data = await readResponse(await fetch('/api/timelapse/cameras', { headers: { Accept: 'application/json' } }));
         if (!Array.isArray(data) || !data.every(item => typeof item === 'string')) throw new Error('Camera list is not in the expected format.');
         cameraSelect.replaceChildren();
         const queryCamera = new URLSearchParams(location.search).get('camera');
@@ -177,7 +185,12 @@
         formError.textContent = error.message;
       }
     }
-    loadCameras();
+    function updateBackLink() {
+      document.querySelector('.back').href = cameraSelect.value
+        ? '/?source=' + encodeURIComponent(cameraSelect.value) + '&live=1' : '/';
+    }
+    cameraSelect.addEventListener('change', updateBackLink);
+    loadCameras().then(updateBackLink);
 
     function showProgress(state, progress = 0) {
       progressWrap.classList.remove('hidden'); resultMeta.classList.remove('hidden');
@@ -192,7 +205,7 @@
       return new Intl.DateTimeFormat(undefined, { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }).format(d);
     }
     function updateTimestamp() {
-      const enabled = stamped && timestampToggle.checked && frameTimes.length > 0;
+      const enabled = timestampToggle.checked && frameTimes.length > 0;
       timestamp.classList.toggle('hidden', !enabled);
       if (!enabled) return;
       const duration = Number.isFinite(film.duration) && film.duration > 0 ? film.duration : 0;
@@ -204,6 +217,7 @@
     film.addEventListener('timeupdate', updateTimestamp);
     film.addEventListener('loadedmetadata', updateTimestamp);
     film.addEventListener('seeked', updateTimestamp);
+    speed.addEventListener('change', () => { film.playbackRate = Number(speed.value); });
 
     function stopPolling() { if (pollTimer) clearTimeout(pollTimer); pollTimer = null; }
     function terminal(state) {
@@ -211,10 +225,12 @@
       renderButton.disabled = false;
       if (state === 'done') {
         showProgress('Timelapse ready', 100);
-        film.src = `/jobs/${encodeURIComponent(lastJobId)}/film.mp4`;
+        film.src = `/api/timelapse/jobs/${encodeURIComponent(lastJobId)}/film.mp4`;
         film.classList.remove('hidden'); placeholder.classList.add('hidden');
         downloadLink.href = film.src; downloadLink.classList.remove('hidden');
         resultNote.textContent = frameTimes.length ? `${frameTimes.length} frames${lastMissing ? ` · ${lastMissing} skipped` : ''}` : (lastMissing ? `${lastMissing} frames skipped` : 'MP4 ready');
+        film.playbackRate = Number(speed.value);
+        updateTimestamp();
       } else if (state === 'error') {
         showProgress('Render failed', Number(progressValue.textContent.replace('%','')));
         resultNote.textContent = lastError || 'The render could not be completed.';
@@ -226,7 +242,7 @@
     let lastJobId = null, lastMissing = 0, lastError = '';
     async function pollJob(id) {
       try {
-        const data = await readResponse(await fetch(`/jobs/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } }));
+        const data = await readResponse(await fetch(`/api/timelapse/jobs/${encodeURIComponent(id)}`, { headers: { Accept: 'application/json' } }));
         if (currentJob !== id) return;
         if (typeof data.state !== 'string') throw new Error('Job status is missing its state.');
         if (data.state === 'running') {
@@ -253,8 +269,10 @@
       if (!cameraSelect.value || !startInput.value || !endInput.value) { formError.textContent = 'Choose a camera and both times.'; return; }
       const startDate = new Date(startInput.value), endDate = new Date(endInput.value);
       if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime()) || endDate <= startDate) { formError.textContent = 'The end time must be after the start time.'; return; }
-      stopPolling(); currentJob = null; frameTimes = []; stamped = timestampToggle.checked; lastMissing = 0; lastError = '';
-      film.pause(); film.removeAttribute('src'); film.load(); film.classList.add('hidden'); placeholder.classList.remove('hidden');
+      if ((endDate - startDate) > 7 * 24 * 60 * 60 * 1000) { formError.textContent = 'Choose a range of 7 days or less.'; return; }
+      if (endDate.getTime() > Date.now()) { formError.textContent = 'Only completed footage is available. Choose an end time in the past.'; return; }
+      stopPolling(); currentJob = null; frameTimes = []; lastMissing = 0; lastError = '';
+      updateTimestamp(); film.pause(); film.removeAttribute('src'); film.load(); film.classList.add('hidden'); placeholder.classList.remove('hidden');
       downloadLink.classList.add('hidden'); cancelButton.classList.remove('hidden');
       resultNote.textContent = ''; renderButton.disabled = true; cancelButton.disabled = false;
       showProgress('Starting render…', 0);
@@ -266,7 +284,7 @@
           duration: Number(document.getElementById('duration').value),
           height: Number(document.getElementById('height').value)
         };
-        const data = await readResponse(await fetch('/jobs', { method:'POST', headers:{ 'Content-Type':'application/json', Accept:'application/json' }, body:JSON.stringify(payload) }));
+        const data = await readResponse(await fetch('/api/timelapse/jobs', { method:'POST', headers:{ 'Content-Type':'application/json', Accept:'application/json' }, body:JSON.stringify(payload) }));
         if (typeof data.id !== 'string' && typeof data.id !== 'number') throw new Error('Server did not return a job ID.');
         lastJobId = String(data.id); currentJob = lastJobId; pollJob(currentJob);
       } catch (error) {
@@ -278,7 +296,7 @@
       if (!currentJob) return;
       const id = currentJob; cancelButton.disabled = true; stateLabel.textContent = 'Cancelling…'; stopPolling();
       try {
-        await readResponse(await fetch(`/jobs/${encodeURIComponent(id)}`, { method:'DELETE', headers:{ Accept:'application/json' } }));
+        await readResponse(await fetch(`/api/timelapse/jobs/${encodeURIComponent(id)}`, { method:'DELETE', headers:{ Accept:'application/json' } }));
         if (currentJob === id) terminal('cancelled');
       } catch (error) {
         if (currentJob === id) { resultNote.textContent = error.message; cancelButton.disabled = false; pollTimer = setTimeout(() => pollJob(id), 1000); }

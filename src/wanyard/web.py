@@ -25,6 +25,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .timelapse import Timelapses
 from . import native_hls
 from .config import AppConfig
 from .detection_settings import (
@@ -1000,6 +1001,11 @@ def make_app(
 ) -> Starlette:
     import wanyard
     static_dir = Path(wanyard.__file__).parent / "static"
+    timelapses = Timelapses(
+        video_dir, video_db,
+        lambda: [s["id"] for s in _sources_list(config, source_db)
+                 if s["record_mode"] != "live_only"],
+    )
     spatial_store = SpatialStore(
         Path(os.environ.get("WANYARD_SPATIAL_DIR", "data/spatial"))
     )
@@ -1108,6 +1114,7 @@ def make_app(
         try:
             yield
         finally:
+            await timelapses.close()
             for task in (notify_task, health_task, spatial_task):
                 if task is None:
                     continue
@@ -3280,6 +3287,9 @@ def make_app(
         })
 
     routes = [
+        *timelapses.routes(),
+        Route("/timelapse", lambda r: FileResponse(
+            static_dir / "timelapse.html", headers={"Cache-Control": "no-cache"})),
         Route("/video/webrtc/{source_path}/whep", serve_webrtc_whep, methods=["POST"]),
         # Landing = the live wall (god view). A specific ?source (and not the
         # explicit ?view=wall) loads the full single-camera viewer instead, so a
